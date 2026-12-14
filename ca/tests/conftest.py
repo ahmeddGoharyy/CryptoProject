@@ -9,6 +9,10 @@ import hashlib
 import random
 
 import pytest
+from asn1crypto import csr as asn1_csr
+from asn1crypto import keys as asn1_keys
+from asn1crypto import pem as asn1_pem
+from asn1crypto import x509 as asn1_x509
 
 _rng = random.Random(12345)
 _key_cache = []
@@ -73,10 +77,37 @@ def fake_verify(pub, data, sig):
     return pow(int.from_bytes(sig, "big"), e, n) == _digest_int(data)
 
 
+def make_csr(identity, pub, priv):
+    """Build a CSR the way Member 5's build_csr must (Architecture.md 4.1). Test-only helper.
+
+    Written directly on asn1crypto so the tests do not depend on Member 5's unfinished code.
+    """
+    info = asn1_csr.CertificationRequestInfo(
+        {
+            "version": "v1",
+            "subject": asn1_x509.Name.build({"common_name": identity}),
+            "subject_pk_info": asn1_keys.PublicKeyInfo(
+                {
+                    "algorithm": {"algorithm": "rsa", "parameters": None},
+                    "public_key": asn1_keys.RSAPublicKey({"modulus": pub[0], "public_exponent": pub[1]}),
+                }
+            ),
+            "attributes": [],
+        }
+    )
+    request = asn1_csr.CertificationRequest(
+        {
+            "certification_request_info": info,
+            "signature_algorithm": {"algorithm": "sha256_rsa", "parameters": None},
+            "signature": fake_sign(priv, info.dump()),
+        }
+    )
+    return asn1_pem.armor("CERTIFICATE REQUEST", request.dump())
+
+
 @pytest.fixture(autouse=True)
 def fake_crypto(monkeypatch):
     """Patch our RSA names wherever the CA code or the codec imported them."""
-    monkeypatch.setattr("common.x509_codec.rsa_sign", fake_sign)
     for name, fn in (
         ("rsa_generate_keypair", fake_generate_keypair),
         ("rsa_sign", fake_sign),

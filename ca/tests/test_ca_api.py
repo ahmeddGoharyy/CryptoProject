@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from ca.config import CAConfig
 from ca.core import load_or_create_ca
 from ca.server import create_app
-from ca.tests.conftest import fake_generate_keypair, fake_verify
+from ca.tests.conftest import make_csr, fake_generate_keypair, fake_verify
 from common import x509_codec
 
 TOKENS = {"alice": "alice-tok", "bob": "bob-tok"}
@@ -39,7 +39,7 @@ def client(ca):
 
 def csr_pem(identity):
     pub, priv = fake_generate_keypair()
-    return x509_codec.build_csr(identity, pub, priv).decode()
+    return make_csr(identity, pub, priv).decode()
 
 
 def enroll(client, identity="alice", token="alice-tok", csr=None):

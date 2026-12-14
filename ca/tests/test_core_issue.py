@@ -6,7 +6,7 @@ import pytest
 
 from ca.config import CAConfig
 from ca.core import BadRequest, Conflict, Forbidden, Unauthorized, load_or_create_ca
-from ca.tests.conftest import fake_generate_keypair, fake_verify
+from ca.tests.conftest import make_csr, fake_generate_keypair, fake_verify
 from common import x509_codec
 
 TOKENS = {"alice": "alice-tok", "bob": "bob-tok"}
@@ -19,7 +19,7 @@ def ca(tmp_path):
 
 def csr_for(identity):
     pub, priv = fake_generate_keypair()
-    return x509_codec.build_csr(identity, pub, priv), pub
+    return make_csr(identity, pub, priv), pub
 
 
 def test_enroll_issues_valid_signed_certificate(ca):
@@ -68,7 +68,7 @@ def test_csr_signed_with_wrong_key_is_400(ca):
     # advertise `pub` but sign with a different private key (find one with a different modulus)
     while other[0] == pub:
         other = fake_generate_keypair()
-    csr = x509_codec.build_csr("alice", pub, other[1])
+    csr = make_csr("alice", pub, other[1])
     with pytest.raises(BadRequest):
         ca.issue_certificate(csr, "alice-tok")
 
