@@ -3,6 +3,8 @@
 import json
 import logging
 import secrets
+from os import link
+from tempfile import NamedTemporaryFile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -71,7 +73,7 @@ class CertificateAuthority:
         self.clock = clock
         self.issued_dir = self.data_dir / "issued"
         self.pub = None       # (n, e)
-        self.priv = None      # (n, d), never leaves data/ca/
+        self.priv = None      # (p, q, d), or (n, d) from an older CA key file
         self.root_cert = b""  # PEM
 
     # ------------------------------------------------------------ root key + certificate
@@ -97,8 +99,12 @@ class CertificateAuthority:
         else:
             log.info("first run: generating %d-bit CA RSA key pair (may take a while)", self.config.key_bits)
             self.pub, self.priv = rsa_generate_keypair(self.config.key_bits)
-            self._save_key()
-            log.info("CA key pair generated, n = 0x%x...", self.pub[0] >> (self.pub[0].bit_length() - 32))
+            try:
+                self._save_key()
+            except FileExistsError:
+                self._load_key()
+            else:
+                log.info("CA key pair generated, n = 0x%x...", self.pub[0] >> (self.pub[0].bit_length() - 32))
         if self.root_cert_path.exists():
             self.root_cert = self.root_cert_path.read_bytes()
         else:
@@ -108,14 +114,24 @@ class CertificateAuthority:
         return self
 
     def _save_key(self) -> None:
-        n, d = self.priv
+        p, q, d = self.priv
         e = self.pub[1]
-        self.key_path.write_text(json.dumps({"n": hex(n), "e": hex(e), "d": hex(d)}), encoding="utf-8")
+        key = {"p": hex(p), "q": hex(q), "d": hex(d), "e": hex(e)}
+        # Publish the complete key without replacing a key created by another process.
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.data_dir) as stream:
+            json.dump(key, stream)
+            stream.flush()
+            link(stream.name, self.key_path)
 
     def _load_key(self) -> None:
         raw = json.loads(self.key_path.read_text(encoding="utf-8"))
-        n, e, d = (int(raw[k], 16) for k in ("n", "e", "d"))
-        self.pub, self.priv = (n, e), (n, d)
+        e, d = int(raw["e"], 16), int(raw["d"], 16)
+        if "p" in raw or "q" in raw:
+            p, q = int(raw["p"], 16), int(raw["q"], 16)
+            self.pub, self.priv = (p * q, e), (p, q, d)
+        else:
+            n = int(raw["n"], 16)
+            self.pub, self.priv = (n, e), (n, d)
 
     def _build_root_certificate(self) -> bytes:
         now = self.clock()

@@ -58,7 +58,7 @@ def fake_generate_keypair(bits=2048):
                 break
         n = p * q
         d = pow(e, -1, phi)
-        _key_cache.append(((n, e), (n, d)))
+        _key_cache.append(((n, e), (p, q, d)))
         return _key_cache[-1]
     return _key_cache[_rng.randrange(len(_key_cache))]
 
@@ -68,7 +68,11 @@ def _digest_int(data):
 
 
 def fake_sign(priv, data):
-    n, d = priv
+    if len(priv) == 2:
+        n, d = priv
+    else:
+        p, q, d = priv
+        n = p * q
     return pow(_digest_int(data), d, n).to_bytes((n.bit_length() + 7) // 8, "big")
 
 

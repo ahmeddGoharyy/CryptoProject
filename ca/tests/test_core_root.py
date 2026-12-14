@@ -1,5 +1,7 @@
 """Member 4: CA key pair and self-signed root certificate."""
 
+import json
+
 from ca.config import CAConfig
 from ca.core import load_or_create_ca
 from ca.tests.conftest import fake_verify
@@ -12,7 +14,9 @@ def make_ca(tmp_path, **kw):
 
 def test_first_run_creates_key_and_root_cert(tmp_path):
     ca = make_ca(tmp_path)
-    assert (tmp_path / "ca.key").exists()
+    key = json.loads((tmp_path / "ca.key").read_text(encoding="utf-8"))
+    assert set(key) == {"p", "q", "e", "d"}
+    assert int(key["p"], 16) * int(key["q"], 16) == ca.pub[0]
     assert (tmp_path / "root_ca.crt").read_bytes() == ca.root_cert
 
 
@@ -30,6 +34,22 @@ def test_restart_keeps_same_identity(tmp_path):
     second = make_ca(tmp_path)
     assert second.pub == first.pub and second.priv == first.priv
     assert second.root_cert == first.root_cert
+
+
+def test_legacy_key_can_rebuild_root_certificate(tmp_path):
+    first = make_ca(tmp_path)
+    n, e = first.pub
+    d = first.priv[2]
+    legacy_key = {"n": hex(n), "e": hex(e), "d": hex(d)}
+    first.key_path.write_text(json.dumps(legacy_key), encoding="utf-8")
+    first.root_cert_path.unlink()
+
+    second = make_ca(tmp_path)
+    assert second.pub == first.pub
+    assert second.priv == (n, d)
+    root = x509_codec.parse_certificate(second.root_cert)
+    assert root["rsa_pub"] == first.pub
+    assert fake_verify(first.pub, root["tbs"], root["signature"])
 
 
 def test_deleted_root_cert_is_rebuilt_from_same_key(tmp_path):

@@ -183,7 +183,7 @@ CryptoProject/
 
 ```python
 # rsa_dh/rsa.py  (Member 1)
-rsa_generate_keypair(bits=2048) -> (pub, priv)        # pub=(n, e), priv=(n, d)
+rsa_generate_keypair(bits=2048) -> (pub, priv)        # pub=(n, e), priv=(p, q, d)
 rsa_encrypt(pub, m: bytes) -> bytes
 rsa_decrypt(priv, c: bytes) -> bytes
 rsa_sign(priv, data: bytes) -> bytes                  # signs sha256(data)
@@ -218,7 +218,7 @@ subscribe(callback)                                   # the UI hub registers onc
 
 ProjectDesc does not define these, so they are fixed here. Change them only after telling the team.
 
-**RSA signatures (Member 1).** `rsa_sign` / `rsa_verify` use standard RSASSA-PKCS1-v1_5 with SHA-256 (the hash is wrapped in the usual DigestInfo before padding). The signature is big-endian bytes, as long as the modulus (256 bytes for a 2048-bit key). Certificates are marked `sha256WithRSAEncryption`. Keys are plain tuples: `pub = (n, e)`, `priv = (n, d)`.
+**RSA signatures (Member 1).** `rsa_sign` / `rsa_verify` use standard RSASSA-PKCS1-v1_5 with SHA-256 (the hash is wrapped in the usual DigestInfo before padding). The signature is big-endian bytes, as long as the modulus (256 bytes for a 2048-bit key). Certificates are marked `sha256WithRSAEncryption`. New keys are plain tuples `pub = (n, e)` and `priv = (p, q, d)`. Signing and decryption compute `n = p * q` for new keys and also accept the legacy `(n, d)` private tuple.
 
 **`common/x509_codec.py` (Members 4 + 5).** Certificates and CSRs are PEM `bytes`. The codec only encodes and parses; it never signs. Times are timezone-aware UTC `datetime` objects.
 
@@ -544,7 +544,7 @@ Member 4's code is finished and tested with temporary fakes. These are the exact
 
 ### Member 1: `rsa_dh/rsa.py`
 
-- `rsa_generate_keypair(bits)` returns `((n, e), (n, d))` with plain Python ints. The CA calls it once with `bits=2048`.
+- `rsa_generate_keypair(bits)` returns `((n, e), (p, q, d))` with plain Python ints. The CA calls it once with `bits=2048`.
 - `rsa_sign(priv, data)` signs `sha256(data)` with RSASSA-PKCS1-v1_5 and returns big-endian bytes as long as the modulus. The CA signs the certificate body (`tbs`, DER bytes) and instances sign CSR bodies the same way.
 - `rsa_verify(pub, data, sig)` returns `True` or `False` and **never raises** for a wrong signature, wrong length or garbage. The CA answers 400 when it returns `False`.
 - Both must accept `data` of any length (a certificate body is a few hundred bytes).
