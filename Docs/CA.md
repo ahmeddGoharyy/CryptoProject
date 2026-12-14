@@ -1,14 +1,14 @@
 # Certificate Authority (Member 4)
 
-The CA is the trusted third party of the PKI. It signs a certificate that binds an identity (for example `alice`) to that instance's RSA public key. Instances trust it because its root certificate is copied to them by hand, not downloaded.
+The CA is the trusted third party of the PKI. It signs a certificate that binds an identity (for example `alice`) to that instance's RSA public key. Instances trust it because its root certificate is copied to them as a local file (the app server does it), not downloaded over the network.
 
 Code: `ca/` (`server.py`, `core.py`, `store.py`, `config.py`, `schemas.py`) plus `common/x509_codec.py`, shared with Member 5.
 
 ## Running it
 
 ```bash
-python -m ca.server        # listens on 127.0.0.1:5000 (port from config/ca.json)
-cp data/ca/root_ca.crt config/root_ca.crt
+python -m launcher                 # normal way: the app server starts the CA on :5001
+python -m ca.server --port 5001    # by hand, for debugging (--port defaults to config/ca.json)
 pytest ca/
 ```
 
@@ -23,9 +23,9 @@ On later runs it reloads the same key, so the CA identity never changes. Each st
 
 | Key | Meaning |
 |---|---|
-| `port` | CA port (5000) |
+| `port` | CA port (5001); `--port` on the command line overrides it |
 | `cert_validity_seconds` | lifetime of issued certificates (300 s, short on purpose to demo renewal) |
-| `enrollment_tokens` | `identity -> secret token`; a token proves who may ask for which identity |
+| `enrollment_tokens` | `identity -> secret token`; a token proves who may ask for which identity. The app server adds a token when a user is created, so the CA **re-reads this file on every `/enroll` and `/renew`** |
 
 ## API
 

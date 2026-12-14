@@ -581,9 +581,9 @@ Load `root_ca_pem` only from `config/root_ca.crt` (the hand-copied file), never 
 ### Member 6: `messaging/`
 
 - Never talk to the CA directly. Call `pki.fetch_and_verify(peer_id)` before every handshake; it re-fetches, so a certificate that expired is caught.
-- Start order: CA first, copy `data/ca/root_ca.crt` to `config/root_ca.crt`, then the instances.
+- Start order is handled by the app server (`python -m launcher`): it starts the CA, copies `data/ca/root_ca.crt` to `config/root_ca.crt`, then starts the instances.
 
 ### Everyone
 
 - Keep your tests inside your own `tests/` folder. The CA tests use fakes for RSA/SHA-256 only until your real code lands; run `pytest` once after merging to confirm they still pass.
-- The CA has no GUI: it logs its steps to its console instead of calling `common.steps.emit`.
+- The CA runs as its own process without a GUI, so it logs its steps (CSR checked, certificate signed, renewal) to its console, which the app server saves to `data/logs/ca.log`, instead of calling `common.steps.emit`.
