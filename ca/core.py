@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ca import store
-from ca.config import DEFAULT_DATA_DIR, CAConfig, load_config
+from ca.config import DEFAULT_CONFIG_PATH, DEFAULT_DATA_DIR, CAConfig, load_config
 from common import x509_codec
 from rsa_dh.rsa import rsa_generate_keypair, rsa_sign, rsa_verify
 
@@ -58,9 +58,16 @@ class CertificateAuthority:
     `clock` is injectable so tests can move time forward to expire certificates.
     """
 
-    def __init__(self, data_dir=DEFAULT_DATA_DIR, config: CAConfig = None, clock=_utcnow):
+    def __init__(self, data_dir=DEFAULT_DATA_DIR, config: CAConfig = None, clock=_utcnow, config_path=None):
+        """`config_path`: config file that is re-read on every /enroll and /renew, because the app
+        server adds enrollment tokens to config/ca.json while the CA is running. With an explicit
+        `config` object and no path (tests), the settings stay fixed."""
         self.data_dir = Path(data_dir)
-        self.config = config if config is not None else load_config()
+        if config is None:
+            config_path = config_path or DEFAULT_CONFIG_PATH
+            config = load_config(config_path)
+        self.config = config
+        self.config_path = config_path
         self.clock = clock
         self.issued_dir = self.data_dir / "issued"
         self.pub = None       # (n, e)
@@ -124,6 +131,16 @@ class CertificateAuthority:
 
     # ------------------------------------------------------------ checking a request
 
+    def _reload_config(self) -> None:
+        """Pick up tokens added or revoked since the last request. Keeps the old settings if the
+        file cannot be read right now."""
+        if self.config_path is None:
+            return
+        try:
+            self.config = load_config(self.config_path)
+        except (OSError, ValueError) as exc:
+            log.warning("could not re-read %s (%s); using previous settings", self.config_path, exc)
+
     def _identity_for_token(self, token: str):
         """Return the identity a token belongs to, or None. Constant-time compare per token."""
         match = None
@@ -138,6 +155,7 @@ class CertificateAuthority:
         Order: well-formed CSR (400), known token (401), token allows this identity (403),
         CSR signature valid (400). Nothing is signed before all four pass.
         """
+        self._reload_config()
         try:
             csr = x509_codec.parse_csr(csr_pem)
         except ValueError as exc:
@@ -210,9 +228,11 @@ class CertificateAuthority:
         return cert_pem
 
 
-def load_or_create_ca(data_dir=DEFAULT_DATA_DIR, config: CAConfig = None, clock=_utcnow) -> CertificateAuthority:
+def load_or_create_ca(
+    data_dir=DEFAULT_DATA_DIR, config: CAConfig = None, clock=_utcnow, config_path=None
+) -> CertificateAuthority:
     """Build the CA object, creating its keys and root certificate on first run."""
-    return CertificateAuthority(data_dir, config, clock).load_or_create()
+    return CertificateAuthority(data_dir, config, clock, config_path).load_or_create()
 
 
 def issue_certificate(ca: CertificateAuthority, csr_pem: bytes, token: str) -> bytes:

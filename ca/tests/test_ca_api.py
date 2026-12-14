@@ -113,3 +113,10 @@ def test_renew_flow(client, clock):
 def test_error_body_has_detail(client):
     r = enroll(client, token="nope")
     assert "detail" in r.json()
+
+
+def test_port_option():
+    from ca.server import parse_args
+
+    assert parse_args(["--port", "5001"]).port == 5001
+    assert parse_args([]).port is None

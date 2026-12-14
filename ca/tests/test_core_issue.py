@@ -86,3 +86,35 @@ def test_rejected_request_signs_nothing(ca):
         ca.issue_certificate(csr, "wrong")
     from ca import store
     assert not store.has_certificate("alice", ca.issued_dir)
+
+
+def test_tokens_added_while_running_are_picked_up(tmp_path):
+    """The app server writes a new user's token into config/ca.json while the CA runs."""
+    import json
+
+    cfg = tmp_path / "ca.json"
+    cfg.write_text(json.dumps({"cert_validity_seconds": 300, "enrollment_tokens": {"alice": "alice-tok"}}))
+    ca = load_or_create_ca(tmp_path / "data", config_path=cfg)
+
+    csr, _ = csr_for("carol")
+    with pytest.raises(Unauthorized):
+        ca.issue_certificate(csr, "carol-tok")
+
+    cfg.write_text(json.dumps({"cert_validity_seconds": 300, "enrollment_tokens": {"alice": "alice-tok", "carol": "carol-tok"}}))
+    assert x509_codec.parse_certificate(ca.issue_certificate(csr, "carol-tok"))["subject"] == "carol"
+
+    cfg.write_text(json.dumps({"cert_validity_seconds": 300, "enrollment_tokens": {"alice": "alice-tok"}}))
+    other, _ = csr_for("carol")
+    with pytest.raises(Unauthorized):  # revoked token no longer works
+        ca.issue_certificate(other, "carol-tok")
+
+
+def test_unreadable_config_keeps_previous_settings(tmp_path):
+    import json
+
+    cfg = tmp_path / "ca.json"
+    cfg.write_text(json.dumps({"enrollment_tokens": {"alice": "alice-tok"}}))
+    ca = load_or_create_ca(tmp_path / "data", config_path=cfg)
+    cfg.write_text("{ not json")
+    csr, _ = csr_for("alice")
+    assert ca.issue_certificate(csr, "alice-tok")

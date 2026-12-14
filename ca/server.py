@@ -6,6 +6,7 @@ The app is built by create_app(ca) so tests can hand in a CA with a temporary da
 Importing this module never generates keys; only main() does.
 """
 
+import argparse
 import logging
 
 import uvicorn
@@ -52,11 +53,19 @@ def create_app(ca: CertificateAuthority) -> FastAPI:
     return app
 
 
-def main() -> None:
+def parse_args(argv=None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="python -m ca.server", description="Project Certificate Authority")
+    parser.add_argument("--port", type=int, default=None, help="listen port (default: port in config/ca.json)")
+    return parser.parse_args(argv)
+
+
+def main(argv=None) -> None:
+    args = parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [CA] %(message)s")
     ca = load_or_create_ca()
-    log.info("root certificate for instances: %s (copy it to config/root_ca.crt)", ca.root_cert_path)
-    uvicorn.run(create_app(ca), host="127.0.0.1", port=ca.config.port, log_level="info")
+    port = args.port if args.port is not None else ca.config.port
+    log.info("root certificate for instances: %s", ca.root_cert_path)
+    uvicorn.run(create_app(ca), host="127.0.0.1", port=port, log_level="info")
 
 
 if __name__ == "__main__":
