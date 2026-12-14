@@ -15,6 +15,8 @@ from asn1crypto import keys as asn1_keys
 from asn1crypto import pem as asn1_pem
 from asn1crypto import x509 as asn1_x509
 
+from rsa_dh.rsa import rsa_sign
+
 _SIG_ALGORITHM = {"algorithm": "sha256_rsa", "parameters": None}
 
 
@@ -66,7 +68,7 @@ def _unarmor(label: str, data: bytes) -> bytes:
 
 
 def build_csr(identity: str, rsa_pub, rsa_priv) -> bytes:
-    """Member 5 implements this. Build a PEM CSR for `identity`, signed with our own rsa_sign.
+    """Member 5. Build a PEM CSR for `identity`, signed with our own rsa_sign.
 
     Contract (Docs/Architecture.md 4.1):
       * subject is CN=<identity>; the public key is the RSA key (n, e) in SubjectPublicKeyInfo;
@@ -75,7 +77,23 @@ def build_csr(identity: str, rsa_pub, rsa_priv) -> bytes:
         "CERTIFICATE REQUEST".
     The CA's parse_csr (below) reads exactly this shape.
     """
-    raise NotImplementedError
+    info = asn1_csr.CertificationRequestInfo(
+        {
+            "version": "v1",
+            "subject": asn1_x509.Name.build({"common_name": identity}),
+            "subject_pk_info": _public_key_info(rsa_pub),
+            "attributes": [],
+        }
+    )
+    tbs = info.dump()
+    request = asn1_csr.CertificationRequest(
+        {
+            "certification_request_info": info,
+            "signature_algorithm": _SIG_ALGORITHM,
+            "signature": rsa_sign(rsa_priv, tbs),
+        }
+    )
+    return _armor("CERTIFICATE REQUEST", request.dump())
 
 
 def parse_csr(csr_pem: bytes) -> dict:

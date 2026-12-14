@@ -206,8 +206,9 @@ sha256(data: bytes) -> bytes                          # 32 bytes
 hmac_sha256(key: bytes, data: bytes) -> bytes
 
 # pki/  (Member 5)
-ensure_certificate(identity) -> cert                  # enroll or renew if needed
-fetch_and_verify(peer_id) -> peer_rsa_pub             # raises CertError on any failure
+ensure_certificate(identity) -> cert_pem: bytes       # enroll or renew if needed; also activates `identity`
+fetch_and_verify(peer_id) -> peer_rsa_pub             # raises CertError on any failure (CAUnavailableError if CA down)
+pki.config.activate(identity) -> config dict          # once at startup; fetch_and_verify uses it for CA URL + root
 
 # common/steps.py  (shared)
 emit(category, title, detail="")                      # report a crypto step to the GUI
@@ -554,6 +555,8 @@ Member 4's code is finished and tested with temporary fakes. These are the exact
 - `sha256(data: bytes) -> bytes` returns exactly 32 bytes. Member 1 calls it inside `rsa_sign` and `rsa_verify`; the CA never calls it directly.
 
 ### Member 5: `pki/` and `common/x509_codec.py`
+
+**Status: implemented.** `build_csr`, `pki/config.py`, `storage.py`, `ca_client.py`, `enrollment.py` and `verify.py` follow the points below. 22 tests in `pki/tests/` run against the real CA app in-process, using a test-only fake RSA until Members 1 and 3 deliver. The instance's `CertificateKeeper` (`messaging/main.py`) calls `ensure_certificate` every 5 s: it enrolls at startup, renews automatically after expiry, and shows the certificate in the GUI. Two cases are handled beyond the table: `/enroll` → 409 recovers the CA's copy when it carries our current key, and switches to `/renew` when that copy has expired.
 
 **1. Write `build_csr(identity, rsa_pub, rsa_priv)`** in `common/x509_codec.py`. It is the only function left in that file; the contract is in its docstring and §4.1. The CSR must contain `CN=<identity>` and the RSA public key, signed with `rsa_sign`.
 

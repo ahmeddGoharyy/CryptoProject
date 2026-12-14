@@ -10,7 +10,7 @@ This is a university team project: an end-to-end encrypted messaging app with a 
 - [Docs/Architecture.md](Docs/Architecture.md): folder layout, module interfaces (§4), HTTP API and status codes (§5, §11), flows, and the GUI step-logging design (§12).
 - [Docs/MemberRoles.md](Docs/MemberRoles.md): what each of the six members owns.
 
-The crypto, CA and PKI modules are still skeletons whose signatures raise `NotImplementedError`. Implemented so far: `launcher/`, `common/steps.py`, and in `messaging/` the web GUI, `main.py`, and `server.py` (only `/health`; `/handshake` and `/message` are still TODO).
+Implemented so far: `launcher/`, `ca/` (Member 4), `pki/` + `build_csr` (Member 5), `common/steps.py`, and in `messaging/` the web GUI, `main.py` (incl. `CertificateKeeper`: auto enroll/renew) and `server.py` (only `/health`; `/handshake` and `/message` are still TODO). Members 1-3 (RSA/DH, AES, SHA-256/HMAC) are still stubs, so nothing runs end to end yet; tests in `ca/tests` and `pki/tests` use a test-only fake RSA patched over the imported names.
 
 ## Runtime topology
 
