@@ -1,0 +1,65 @@
+# Certificate Authority (Member 4)
+
+The CA is the trusted third party of the PKI. It signs a certificate that binds an identity (for example `alice`) to that instance's RSA public key. Instances trust it because its root certificate is copied to them by hand, not downloaded.
+
+Code: `ca/` (`server.py`, `core.py`, `store.py`, `config.py`, `schemas.py`) plus `common/x509_codec.py`, shared with Member 5.
+
+## Running it
+
+```bash
+python -m ca.server        # listens on 127.0.0.1:5000 (port from config/ca.json)
+cp data/ca/root_ca.crt config/root_ca.crt
+pytest ca/
+```
+
+On the first run the CA:
+
+1. generates its RSA key pair with Member 1's `rsa_generate_keypair` and saves it to `data/ca/ca.key` (never sent anywhere, gitignored);
+2. builds a self-signed root certificate (`CN=Project Root CA`, valid 10 years) and writes `data/ca/root_ca.crt`.
+
+On later runs it reloads the same key, so the CA identity never changes. Each step is written to the console log.
+
+## Settings (`config/ca.json`)
+
+| Key | Meaning |
+|---|---|
+| `port` | CA port (5000) |
+| `cert_validity_seconds` | lifetime of issued certificates (300 s, short on purpose to demo renewal) |
+| `enrollment_tokens` | `identity -> secret token`; a token proves who may ask for which identity |
+
+## API
+
+CSRs and certificates are sent as PEM text in JSON.
+
+| Route | Body | Success | Errors |
+|---|---|---|---|
+| `POST /enroll` | `{csr, token}` | `201 {certificate}` | 400 bad CSR or bad CSR signature · 401 unknown token · 403 token does not allow this identity · 409 already enrolled |
+| `POST /renew` | `{csr, token}` | `200 {certificate}` | 400 · 401 · 403 · 404 never enrolled · 409 certificate has not expired yet |
+| `GET /certificate/{identity}` | none | `200 {certificate}` | 404 unknown · 410 expired |
+| `GET /health` | none | `200 {status: "ok"}` | none |
+
+Malformed JSON or missing fields answer **400** (not FastAPI's default 422).
+
+## What the CA checks before signing
+
+In this order; nothing is signed until all pass:
+
+1. The CSR parses (otherwise 400).
+2. The token is known (otherwise 401).
+3. The token belongs to the identity named in the CSR (otherwise 403). This is how the CA decides an instance may claim that identity.
+4. The CSR's own signature verifies with the public key inside it (otherwise 400). This proves the requester holds the matching private key.
+5. For `/enroll`, no certificate exists yet (409). For `/renew`, the stored one exists (404) and has expired (409).
+
+## Certificate lifecycle (CA side)
+
+```
+no certificate --/enroll--> valid --(validity ends)--> expired --/renew--> valid
+```
+
+Issued certificates are X.509 v3 with `CN=<identity>`, issuer `CN=Project Root CA`, a random serial, the validity window and the instance's RSA public key. The signature is `rsa_sign(ca_priv, tbs_certificate)` using our own RSA and SHA-256. A renewed certificate replaces the stored one, and may carry a new public key.
+
+Certificates are stored in `data/ca/issued/<identity>.crt`. Identities are limited to letters, digits, `_`, `.`, `-` (max 64, not starting with a dot) so a request can never reach other files.
+
+## Testing
+
+`ca/tests/` covers the store, the codec, root creation, enrollment, renewal and every API status code. Until Members 1 and 3 push their code, `ca/tests/conftest.py` patches in a small fake RSA built on `pow()` and `hashlib`. The fake exists only in the tests; the CA itself imports `rsa_generate_keypair`, `rsa_sign` and `rsa_verify` from `rsa_dh.rsa`.
