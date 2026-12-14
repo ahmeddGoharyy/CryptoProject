@@ -223,7 +223,7 @@ ProjectDesc does not define these, so they are fixed here. Change them only afte
 **`common/x509_codec.py` (Members 4 + 5).** Certificates and CSRs are PEM `bytes`. The codec only encodes and parses; it never signs. Times are timezone-aware UTC `datetime` objects.
 
 ```python
-build_csr(identity, rsa_pub, rsa_priv) -> bytes     # M5: signs the CSR body with rsa_sign
+build_csr(identity, rsa_pub, rsa_priv) -> bytes     # M5 writes this: signs the CSR body with rsa_sign
 parse_csr(csr_pem) -> {"identity": str, "rsa_pub": (n, e),
                        "tbs": bytes, "signature": bytes}   # M4 checks signature over tbs
 build_tbs_certificate(subject, issuer, serial, not_before, not_after, rsa_pub) -> bytes  # DER
@@ -538,13 +538,52 @@ pytest aes/tests/test_aes.py::test_name # a single test
 
 ---
 
-## 15. What Member 4 (CA) needs from the others
+## 15. What the CA (Member 4) expects from the other members
 
-| From | Needs | Used for |
-|---|---|---|
-| Member 1 | `rsa_generate_keypair`, `rsa_sign`, `rsa_verify` as in §4.1 | CA key pair, signing certificates, checking CSR signatures |
-| Member 3 | `sha256` | certificate fingerprints; M1 signs `sha256(data)` |
-| Member 5 | `build_csr` and `parse_certificate` following §4.1; the CSR `identity` equals the `CN` it wants | enrollment against the CA |
-| Everyone | `common.steps.emit` and `common/errors.py` | CA console log |
+Member 4's code is finished and tested with temporary fakes. These are the exact things the CA relies on, so nobody needs to ask. Full CA description: `Docs/CA.md`.
 
-Until Members 1 and 3 push their code, the CA tests use temporary fakes kept inside `ca/tests/`.
+### Member 1: `rsa_dh/rsa.py`
+
+- `rsa_generate_keypair(bits)` returns `((n, e), (n, d))` with plain Python ints. The CA calls it once with `bits=2048`.
+- `rsa_sign(priv, data)` signs `sha256(data)` with RSASSA-PKCS1-v1_5 and returns big-endian bytes as long as the modulus. The CA signs the certificate body (`tbs`, DER bytes) and instances sign CSR bodies the same way.
+- `rsa_verify(pub, data, sig)` returns `True` or `False` and **never raises** for a wrong signature, wrong length or garbage. The CA answers 400 when it returns `False`.
+- Both must accept `data` of any length (a certificate body is a few hundred bytes).
+
+### Member 3: `sha256_hmac/sha256.py`
+
+- `sha256(data: bytes) -> bytes` returns exactly 32 bytes. Member 1 calls it inside `rsa_sign` and `rsa_verify`; the CA never calls it directly.
+
+### Member 5: `pki/` and `common/x509_codec.py`
+
+**1. Write `build_csr(identity, rsa_pub, rsa_priv)`** in `common/x509_codec.py`. It is the only function left in that file; the contract is in its docstring and §4.1. The CSR must contain `CN=<identity>` and the RSA public key, signed with `rsa_sign`.
+
+**2. Talk to the CA** (base URL from `config/<id>.json` `ca_url`; bodies are JSON and PEM goes in as a string):
+
+| Situation | Call | Success | Map failures to |
+|---|---|---|---|
+| no certificate stored | `POST /enroll {"csr": "<PEM>", "token": "<enrollment_token>"}` | `201 {"certificate": "<PEM>"}` | 401 / 403 / 400: `EnrollmentError`; connection error: `CAUnavailableError` |
+| stored certificate has expired | `POST /renew {"csr": "<PEM>", "token": "<enrollment_token>"}` | `200 {"certificate": "<PEM>"}` | same as above |
+| need a peer's certificate | `GET /certificate/<peer_id>` | `200 {"certificate": "<PEM>"}` | 404 (unknown peer) and 410 (expired): `CertError`; connection error: `CAUnavailableError` |
+
+Notes: `/enroll` answers 409 if the CA already has a certificate for you (use `/renew` once it has expired); `/renew` answers 409 if your certificate has not expired yet. The CA keeps only the latest certificate per identity and lets a renewal carry a new public key.
+
+**3. Verify a peer certificate** in this order (any failure: raise `CertError`, abort):
+
+1. Signature: `ca_pub = parse_certificate(root_ca_pem)["rsa_pub"]`, then `rsa_verify(ca_pub, cert["tbs"], cert["signature"])`. Also check `cert["issuer"]` equals the root's `subject` (`Project Root CA`).
+2. Validity: `cert["not_before"] <= datetime.now(timezone.utc) < cert["not_after"]`. The codec returns timezone-aware UTC datetimes.
+3. Identity: `cert["subject"] == peer_id`.
+4. Return `cert["rsa_pub"]`.
+
+Load `root_ca_pem` only from `config/root_ca.crt` (the hand-copied file), never from the network. `parse_certificate` and `parse_csr` raise `ValueError` on garbage; turn that into `CertError`.
+
+**4. Certificates live 300 s** (`cert_validity_seconds` in `config/ca.json`), so check expiry before every use and renew when it has passed.
+
+### Member 6: `messaging/`
+
+- Never talk to the CA directly. Call `pki.fetch_and_verify(peer_id)` before every handshake; it re-fetches, so a certificate that expired is caught.
+- Start order: CA first, copy `data/ca/root_ca.crt` to `config/root_ca.crt`, then the instances.
+
+### Everyone
+
+- Keep your tests inside your own `tests/` folder. The CA tests use fakes for RSA/SHA-256 only until your real code lands; run `pytest` once after merging to confirm they still pass.
+- The CA has no GUI: it logs its steps to its console instead of calling `common.steps.emit`.
