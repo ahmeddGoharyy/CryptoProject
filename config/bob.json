@@ -1,7 +1,0 @@
-{
-  "identity": "bob",
-  "port": 5002,
-  "ca_url": "http://localhost:5000",
-  "enrollment_token": "bob-token-change-me",
-  "root_ca_cert": "config/root_ca.crt"
-}
