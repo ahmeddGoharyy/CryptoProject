@@ -183,6 +183,32 @@ class CertificateAuthority:
             raise Conflict(f"{csr['identity']!r} is already enrolled; use /renew after it expires")
         return self._sign_certificate(csr["identity"], csr["rsa_pub"])
 
+    def renew_certificate(self, csr_pem: bytes, token: str) -> bytes:
+        """POST /renew: issue a new certificate, only if the stored one has expired.
+
+        The CSR may carry a new public key. A still-valid certificate is refused with 409.
+        """
+        csr = self._check_request(csr_pem, token)
+        identity = csr["identity"]
+        try:
+            previous = x509_codec.parse_certificate(store.get_certificate(identity, self.issued_dir))
+        except KeyError:
+            raise NotFound(f"no previous certificate for {identity!r}; use /enroll") from None
+        if previous["not_after"] > self.clock():
+            raise Conflict(f"certificate for {identity!r} has not expired yet")
+        log.info("renewing expired certificate for %r", identity)
+        return self._sign_certificate(identity, csr["rsa_pub"])
+
+    def get_certificate(self, identity: str) -> bytes:
+        """GET /certificate/<identity>: return the stored certificate (404 unknown, 410 expired)."""
+        try:
+            cert_pem = store.get_certificate(identity, self.issued_dir)
+        except KeyError:
+            raise NotFound(f"no certificate for {identity!r}") from None
+        if x509_codec.parse_certificate(cert_pem)["not_after"] <= self.clock():
+            raise Gone(f"certificate for {identity!r} has expired")
+        return cert_pem
+
 
 def load_or_create_ca(data_dir=DEFAULT_DATA_DIR, config: CAConfig = None, clock=_utcnow) -> CertificateAuthority:
     """Build the CA object, creating its keys and root certificate on first run."""
@@ -191,3 +217,7 @@ def load_or_create_ca(data_dir=DEFAULT_DATA_DIR, config: CAConfig = None, clock=
 
 def issue_certificate(ca: CertificateAuthority, csr_pem: bytes, token: str) -> bytes:
     return ca.issue_certificate(csr_pem, token)
+
+
+def renew_certificate(ca: CertificateAuthority, csr_pem: bytes, token: str) -> bytes:
+    return ca.renew_certificate(csr_pem, token)
