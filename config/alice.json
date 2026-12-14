@@ -1,0 +1,7 @@
+{
+  "identity": "alice",
+  "port": 5001,
+  "ca_url": "http://localhost:5000",
+  "enrollment_token": "alice-token-change-me",
+  "root_ca_cert": "config/root_ca.crt"
+}
