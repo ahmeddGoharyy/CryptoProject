@@ -1,0 +1,5 @@
+{
+  "port": 5000,
+  "ca_port": 5001,
+  "first_user_port": 5002
+}

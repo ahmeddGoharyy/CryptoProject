@@ -3,7 +3,12 @@ __pycache__/
 .venv/
 .pytest_cache/
 
-# runtime keys and certificates (generated on first run)
+# runtime keys, certificates and logs (generated on first run)
 data/*
 !data/.gitkeep
 config/root_ca.crt
+
+# users added from the app server: registry + one config per user
+config/*.json
+!config/ca.json
+!config/launcher.json

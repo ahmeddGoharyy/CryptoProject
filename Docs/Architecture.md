@@ -2,7 +2,7 @@
 
 Team reference for the End-to-End Messaging Application. See `ProjectDesc.md` for the official requirements.
 
-**Choices made:** Python · RSA (signatures + certificates) · Diffie-Hellman (key exchange) · AES-128 (CBC + CFB) · SHA-256 / HMAC-SHA256 · FastAPI + Uvicorn (HTTP servers) · httpx (HTTP client) · Tkinter (GUI)
+**Choices made:** Python · RSA (signatures + certificates) · Diffie-Hellman (key exchange) · AES-128 (CBC + CFB) · SHA-256 / HMAC-SHA256 · FastAPI + Uvicorn (HTTP servers) · httpx (HTTP client) · web GUI (HTML/CSS/JS served by each instance's FastAPI app, live updates over Server-Sent Events)
 
 **Requirement from ProjectDesc:** every cryptographic step must be shown in the GUI. This covers handshakes, key generation, and certificate activity. See §12.
 
@@ -10,35 +10,52 @@ Team reference for the End-to-End Messaging Application. See `ProjectDesc.md` fo
 
 ## 1. System Overview
 
-Three separate processes run on `localhost`, each on its own port. Each messaging instance is **both a server** that receives handshakes and messages **and a client** that calls the CA and other instances.
+Everything runs on `localhost`. One command (`python -m launcher`) starts the **app server**, and the app server starts the CA and every registered user as child processes:
+
+| Port | Process | Started by | Folder |
+|---|---|---|---|
+| `5000` | **App server** (control panel + user directory) | you | `launcher/` (Member 6) |
+| `5001` | **CA server** | app server | `ca/` (Member 4) |
+| `5002`, `5003`, … | **User instances**, one per user, each serving its own chat GUI | app server, when a user is added | `messaging/` (Member 6) |
+
+Each user instance is **both a server**, which receives handshakes and messages, **and a client**, which calls the CA and other instances.
 
 ```
-                    ┌──────────────────────────────────────┐
-                    │      CA SERVER  ·  localhost:5000    │
-                    │  FastAPI + Uvicorn                   │
-                    │  CA RSA key pair + root_ca.crt       │
-                    │  store of issued certificates        │
-                    │  API: /enroll  /renew  /certificate  │
-                    └───────▲──────────────────────▲───────┘
-      enroll / renew /      │                      │      enroll / renew /
-      fetch bob's cert      │                      │      fetch alice's cert
-                            │                      │
-┌───────────────────────────┴─────┐      ┌─────────┴───────────────────────┐
-│ INSTANCE A "alice"              │      │ INSTANCE B "bob"                │
-│ localhost:5001                  │      │ localhost:5002                  │
-│                                 │      │                                 │
-│  Tkinter GUI (main thread)      │      │  Tkinter GUI (main thread)      │
-│  FastAPI app (Uvicorn thread)   │◄────►│  FastAPI app (Uvicorn thread)   │
-│   /handshake  /message          │ HTTP │   /handshake  /message          │
-│                                 │ POST │                                 │
-│  data/alice/: key + cert        │      │  data/bob/: key + cert          │
-│  config/root_ca.crt             │      │  config/root_ca.crt             │
-└─────────────────────────────────┘      └─────────────────────────────────┘
-         ▲                                                  ▲
-         └──── signed DH handshake + encrypted messages ────┘
+                    ┌──────────────────────────────────────────────┐
+                    │  APP SERVER  ·  localhost:5000               │
+                    │  control panel: open / start / stop / add /  │
+                    │  remove users and the CA                     │
+                    │  user directory: GET /api/users              │
+                    └──────┬──────────────────┬────────────────┬───┘
+               starts      │   starts + polls │ peers   starts │ + polls peers
+                           ▼                  ▼                ▼
+┌───────────────────────────────┐  ┌──────────────────────┐  ┌──────────────────────┐
+│ CA SERVER  ·  localhost:5001  │  │ USER "alice" · :5002 │  │ USER "bob" · :5003   │
+│ CA RSA key pair, root_ca.crt  │  │ web GUI at :5002/    │  │ web GUI at :5003/    │
+│ issued-certificate store      │◄─┤ /handshake /message  │◄►│ /handshake /message  │
+│ /enroll /renew /certificate   │◄─┼──────────────────────┼──┤ data/bob/ key + cert │
+└───────────────────────────────┘  │ data/alice/ key+cert │  └──────────────────────┘
+                                   └──────────────────────┘
+          enroll / renew / fetch peer certs          signed DH handshake + encrypted messages
 ```
 
-The root certificate (`root_ca.crt`) is **copied to `config/` by hand** at setup time. This copy is the trusted initial configuration. The certificate is never downloaded over the network.
+**Adding a user** in the control panel does the following:
+1. Checks the name.
+2. Picks the next free port, starting at 5002.
+3. Writes `config/<name>.json` with the identity, port, CA URL, directory URL and enrollment token.
+4. Adds the token to `config/ca.json` under `enrollment_tokens`.
+5. Registers the user in `config/users.json`.
+6. Starts `python -m messaging.main --id <name>`.
+
+Running instances poll `GET :5000/api/users` every few seconds, so a new user appears in every peer list without a restart. **Removing a user** stops its process, revokes its token and deletes its config. Its keys in `data/<name>/` are kept.
+
+**Root certificate:** after the CA's first run, the app server copies `data/ca/root_ca.crt` to `config/root_ca.crt`. This is a local file copy that stands in for the manual "trusted initial configuration" step. The certificate is never downloaded over the network.
+
+**What the CA must support (Member 4):**
+- Accept `--port` (the app server passes `--port 5001`), or read `port` from `config/ca.json`.
+- Re-read `config/ca.json` on every `/enroll` and `/renew`, because tokens are added while the CA is running.
+- Serve `GET /health`, which the control panel uses for its status light.
+
 
 ---
 
@@ -46,14 +63,19 @@ The root certificate (`root_ca.crt`) is **copied to `config/` by hand** at setup
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  GUI (Tkinter, main thread)                       Member 6  │
+│  Web GUI (browser, messaging/static/)             Member 6  │
 │  identity · cert status · peer list · chat                  │
-│  crypto-steps panel · error pop-ups                         │
+│  crypto-steps panel · error toasts                          │
 └──────────────────────────▲──────────────────────────────────┘
-                           │ queue (thread-safe) + common/steps.py events
+                           │ SSE /ui/events ↓ · POST /ui/send, /ui/handshake, /ui/renew ↑
+┌──────────────────────────┴──────────────────────────────────┐
+│  UI hub  (messaging/ui.py)                        Member 6  │
+│  thread-safe state + event fan-out; fed by common/steps.py  │
+└──────────────────────────▲──────────────────────────────────┘
+                           │
 ┌──────────────────────────┴──────────────────────────────────┐
 │  Messaging layer  (messaging/)                    Member 6  │
-│  FastAPI app run by Uvicorn in a background thread          │
+│  FastAPI app run by Uvicorn (main thread)                   │
 │  /handshake, /message · httpx client for outgoing calls     │
 │  Session table: peer_id → AES key, HMAC key                 │
 └──────────────────────────▲──────────────────────────────────┘
@@ -118,25 +140,36 @@ CryptoProject/
 │   ├── verify.py              # fetch_and_verify peer certificate
 │   └── tests/
 │
-├── messaging/                 # MEMBER 6: instance server, networking, GUI
-│   ├── main.py                # entry point (python -m messaging.main --id alice)
-│   ├── server.py              # FastAPI app: /handshake, /message
+├── launcher/                  # MEMBER 6: app server / control panel on :5000
+│   ├── __main__.py            # entry point (python -m launcher)
+│   ├── app.py                 # FastAPI: control-panel API, user directory, child-process lifecycle
+│   ├── registry.py            # users.json, per-user config, enrollment tokens, root-cert copy
+│   ├── processes.py           # start/stop CA and user instances, logs to data/logs/
+│   ├── static/                # index.html, launcher.css, launcher.js
+│   └── tests/
+│
+├── messaging/                 # MEMBER 6: user instance server, networking, GUI
+│   ├── main.py                # entry point (python -m messaging.main --id alice), started by the launcher
+│   ├── server.py              # FastAPI app: /health, /handshake, /message
 │   ├── client.py              # httpx calls to peers
 │   ├── handshake.py           # signed DH, initiator + responder
 │   ├── session.py             # session table (thread-safe)
 │   ├── schemas.py             # Pydantic request/response models
-│   ├── gui.py                 # Tkinter
+│   ├── ui.py                  # web GUI: UIHub (state + SSE events) and /ui/* routes
+│   ├── static/                # index.html, style.css, app.js (no build step)
 │   └── tests/
 │
 ├── tests/                     # ALL: end-to-end test (CA + two instances)
-├── config/                    # committed settings (trusted initial configuration)
-│   ├── ca.json                # CA port, cert validity, enrollment tokens per identity
-│   ├── alice.json, bob.json   # identity, port, CA URL, own enrollment token, root cert path
-│   ├── peers.json             # {"alice": "http://localhost:5001", "bob": "http://localhost:5002"}
-│   └── root_ca.crt            # copied here by hand after the CA's first run (not committed)
+├── config/                    # trusted initial configuration
+│   ├── launcher.json          # committed: app server port 5000, CA port 5001, first user port 5002
+│   ├── ca.json                # committed: CA port, cert validity; enrollment_tokens filled in by the launcher
+│   ├── users.json             # generated: registered users [{name, port}] (not committed)
+│   ├── <name>.json            # generated per user: identity, port, CA URL, directory URL, token (not committed)
+│   └── root_ca.crt            # copied from data/ca/ by the launcher after the CA's first run (not committed)
 ├── data/                      # runtime, not committed
 │   ├── ca/                    # ca.key, root_ca.crt, issued/<identity>.crt
-│   └── alice/, bob/           # <id>.key, <id>.crt (private key never leaves this folder)
+│   ├── <name>/                # <name>.key, <name>.crt (private key never leaves this folder)
+│   └── logs/                  # ca.log, user-<name>.log (child-process output)
 ├── Docs/
 ├── requirements.txt
 └── CLAUDE.md
@@ -178,18 +211,30 @@ fetch_and_verify(peer_id) -> peer_rsa_pub             # raises CertError on any 
 
 # common/steps.py  (shared)
 emit(category, title, detail="")                      # report a crypto step to the GUI
-subscribe(callback)                                   # GUI registers once
+subscribe(callback)                                   # the UI hub registers once (hub.step)
 ```
 
 ---
 
 ## 5. HTTP API Reference
 
-Both servers are FastAPI apps run with Uvicorn. Request and response bodies are Pydantic models defined in each folder's `schemas.py`. FastAPI also serves interactive API docs at `/docs` on each server, which helps with testing and the demo.
+All three servers are FastAPI apps run with Uvicorn. Request and response bodies are Pydantic models defined in each folder's `schemas.py`. FastAPI also serves interactive API docs at `/docs` on each server, which helps with testing and the demo.
 
-**Status-code note:** FastAPI answers invalid bodies with `422` by default. Both apps must register an exception handler for `RequestValidationError` that returns **`400`**, so the codes below hold. Raise `HTTPException(status_code=..., detail=...)` for the other errors.
+**Status-code note:** FastAPI answers invalid bodies with `422` by default. Every app must register an exception handler for `RequestValidationError` that returns **`400`**, so the codes below hold. Raise `HTTPException(status_code=..., detail=...)` for the other errors.
 
-### CA server (`localhost:5000`): Member 4
+### App server (`localhost:5000`): Member 6
+
+| Method | Path | Body | Success | Errors |
+|---|---|---|---|---|
+| GET | `/` | — | control panel page | — |
+| GET | `/api/users` | — | `200 {users: [{name, url}]}`: the peer directory instances poll | — |
+| GET | `/api/status` | — | `200 {ca, users, root_cert_trusted}` with process state + health per service | — |
+| POST | `/api/users` | `{name}` | `201 {name, url}`: registered and started | 400 invalid name · 409 already exists |
+| DELETE | `/api/users/{name}` | — | `200`: stopped, token revoked, config deleted | 404 |
+| POST | `/api/users/{name}/start`, `/stop` | — | `200` | 404 |
+| POST | `/api/ca/start`, `/api/ca/stop` | — | `200` | — |
+
+### CA server (`localhost:5001`): Member 4
 
 | Method | Path | Body | Success | Errors |
 |---|---|---|---|---|
@@ -198,18 +243,32 @@ Both servers are FastAPI apps run with Uvicorn. Request and response bodies are 
 | GET | `/certificate/{identity}` | — | `200 {certificate}` | 404 unknown identity · 410 expired |
 | GET | `/health` | — | `200` | — |
 
-### Messaging instance (`localhost:5001`, `5002`, …): Member 6
+### User instance (`localhost:5002`, `5003`, …): Member 6
 
 | Method | Path | Body | Success | Errors |
 |---|---|---|---|---|
-| POST | `/handshake` | `{from, dh_pub, signature}` | `200 {from, dh_pub, signature}` | 400 malformed · 401 cert/signature check failed |
+| GET | `/health` | — | `200 {status, identity}` | — |
+| POST | `/handshake` | DH: `{from, kex: "DH", mode, dh_pub, signature}` · RSA: `{from, kex: "RSA", mode, wrapped_key, signature}` | DH: `200 {from, dh_pub, signature}` · RSA: `200 {from, confirm}` | 400 malformed · 401 cert/signature check failed |
 | POST | `/message` | `{from, mode, iv, ciphertext, hmac}` | `200 {status: "delivered"}` | 400 malformed · 401 HMAC mismatch · 409 no session (handshake needed) |
 
-`mode` is `"CBC"` or `"CFB"`. Binary fields are base64-encoded in JSON. `from` is a Python keyword, so the Pydantic models declare it as `from_: str = Field(alias="from")`.
+`kex` is `"DH"` or `"RSA"`, and `mode` is `"CBC"` or `"CFB"`. Both are chosen by the user who starts the handshake and fixed for the whole session (§7). `/message` must use the session's mode. Binary fields are base64-encoded in JSON. `from` is a Python keyword, so the Pydantic models declare it as `from_: str = Field(alias="from")`.
 
-### Threading inside an instance
+### Web GUI routes (same app, same port): Member 6
 
-Tkinter must own the main thread. `messaging/main.py` therefore starts `uvicorn.Server(uvicorn.Config(app, port=...))` in a daemon thread and then runs the Tk main loop. Route handlers never touch Tkinter widgets directly. They put events on a `queue.Queue`, and the GUI polls that queue with `root.after(...)`.
+| Method | Path | Body | Success | Errors |
+|---|---|---|---|---|
+| GET | `/` | — | the page | — |
+| GET | `/ui/state` | — | `200 {snapshot}` | — |
+| GET | `/ui/events` | — | `text/event-stream`: `snapshot` first, then `step`, `message`, `session`, `cert`, `peers`, `error` | — |
+| POST | `/ui/send` | `{peer, text}` (encrypted with the session's mode) | `200 {status: "delivered"}` | 400 malformed · 409 no session · 501 not wired · 502 action failed |
+| POST | `/ui/handshake` | `{peer, kex: "DH" \| "RSA", mode: "CBC" \| "CFB"}` | `200 {status: "established", kex, mode}` | 400 · 501 · 502 |
+| POST | `/ui/renew` | — | `200 {status: "renewed"}` | 501 · 502 |
+
+These routes are for the local user's browser, not for peers. A real deployment would bind them to loopback only. Here everything already runs on `localhost`.
+
+### How the GUI stays live
+
+`messaging/ui.py` holds a `UIHub` with the state the page shows. Its methods (`step`, `message`, `error`, `set_session`, `set_cert`, `set_peers`) are thread-safe. Peer route handlers, worker threads, and `common.steps` (via `subscribe(hub.step)`) all call them. Every change is pushed to each open browser tab over Server-Sent Events. A tab that reconnects gets a fresh snapshot, so nothing is lost if the page is reloaded. The `/ui/*` action routes are sync handlers, so FastAPI runs them in its thread pool and blocking httpx calls are fine there. Uvicorn runs on the main thread. There is no desktop GUI thread.
 
 ---
 
@@ -221,7 +280,7 @@ Tkinter must own the main thread. `messaging/main.py` therefore starts `uvicorn.
                                                             [first run]
                                                             generate CA RSA keys
                                                             + self-signed root_ca.crt
- [root_ca.crt copied by hand to config/ = trusted config]
+ [root_ca.crt copied to config/ by the app server = trusted config]
 
  1. load data/alice/ key + cert ──────► read
  2. no key pair?
@@ -251,25 +310,35 @@ Every numbered step emits a `KEYGEN` or `CERT` event that the GUI displays.
 
 ## 7. Flow 2: Certificate Check and Key Exchange (Members 1, 5, 6)
 
-This is authenticated (signed) Diffie-Hellman. Certificates carry the **RSA** public key, and each side signs its DH value with its RSA private key. That blocks man-in-the-middle attacks.
+The user who starts the handshake picks two things in the chat page:
+- **Key exchange:** Diffie-Hellman or RSA.
+- **Cipher:** AES-CBC or AES-CFB.
+
+Both go in the `/handshake` request, and both sides store them in the session table together with the keys. The responder shows the same choice in its GUI (`hub.set_session(peer, True, kex, mode)`). Every signature covers `kex ‖ mode` as well as the key material, so a man in the middle can't downgrade the choice.
+
+Both variants start the same way: fetch the peer's certificate from the CA and verify it. Certificates carry the **RSA** public key, which is what authenticates each side.
+
+### 7a. Diffie-Hellman (signed)
+
+Each side signs its DH value with its RSA private key. That blocks man-in-the-middle attacks and gives forward secrecy, because the DH values are thrown away after the handshake.
 
 ```
- ALICE :5001                        CA :5000                        BOB :5002
+ ALICE :5002                        CA :5001                        BOB :5003
  ───────────                        ────────                        ─────────
  GET /certificate/bob ─────────────►
  ◄───────────────────────────── bob.crt
  verify: CA signature (root_ca.crt)
          dates valid, subject == "bob"
  extract bob_rsa_pub
- (any check fails → ABORT + GUI error)
+ (any check fails → ABORT + GUI error toast)
 
  (a, g^a) = dh_generate_keypair()
- POST /handshake {from: alice, dh_pub: g^a,
-                  sig: rsa_sign(alice_key, g^a)} ─────────────────────────►
+ POST /handshake {from: alice, kex: DH, mode: CBC, dh_pub: g^a,
+                  sig: rsa_sign(alice_key, kex‖mode‖g^a)} ─────────────────►
                                     ◄──────────── GET /certificate/alice
                                     alice.crt ───────────────────────────►
                                                      verify alice.crt → alice_rsa_pub
-                                                     rsa_verify(alice_rsa_pub, g^a, sig)
+                                                     rsa_verify(alice_rsa_pub, kex‖mode‖g^a, sig)
                                                      (b, g^b) = dh_generate_keypair()
                                                      secret = (g^a)^b
  ◄──────────────────────── 200 {from: bob, dh_pub: g^b,
@@ -278,10 +347,33 @@ This is authenticated (signed) Diffie-Hellman. Certificates carry the **RSA** pu
  secret = (g^b)^a
 
  BOTH SIDES: derive_keys(secret) → aes_key, hmac_key
-             stored in session table under the peer's id
+             stored in session table under the peer's id, with kex and mode
 ```
 
-Both GUIs show each step: cert fetched, each verification check, DH values generated, signature verified, and session keys derived.
+### 7b. RSA key transport
+
+The initiator creates the session secret and sends it encrypted to the responder's certified RSA key. It is simpler than DH, but there is no forward secrecy: anyone who later steals bob's private key can decrypt a recorded handshake.
+
+```
+ ALICE :5002                                                        BOB :5003
+ (bob.crt fetched and verified exactly as above → bob_rsa_pub)
+
+ k = 32 random bytes
+ wrapped = rsa_encrypt(bob_rsa_pub, k)
+ POST /handshake {from: alice, kex: RSA, mode: CFB, wrapped_key: wrapped,
+                  sig: rsa_sign(alice_key, kex‖mode‖wrapped)} ──────────────►
+                                                     fetch + verify alice.crt → alice_rsa_pub
+                                                     rsa_verify(alice_rsa_pub, kex‖mode‖wrapped, sig)
+                                                     k = rsa_decrypt(bob_key, wrapped)
+                                                     aes_key, hmac_key = derive_keys(k)
+ ◄──────────────────── 200 {from: bob, confirm: hmac_sha256(hmac_key, "confirm"‖kex‖mode)}
+ aes_key, hmac_key = derive_keys(k)
+ check confirm (proves bob decrypted k; mismatch → abort)
+```
+
+The 32 random bytes come from the OS (`secrets.token_bytes`). That is a randomness source, not one of the algorithms that must be written from scratch.
+
+Both GUIs show each step: cert fetched, each verification check, DH values or wrapped key, signature verified, and session keys derived.
 
 ---
 
@@ -296,7 +388,7 @@ Both GUIs show each step: cert fetched, each verification check, DH values gener
                                                       recompute HMAC
                                                       ├─ match:
                                                       │   msg = aes_cbc_decrypt(...)
-                  ◄──────────────────── 200 delivered │   queue.put(alice, msg) ──► shown
+                  ◄──────────────────── 200 delivered │   hub.message(alice, msg) ─► shown
                                                       │                             in chat
                                                       └─ mismatch / no session:
                   ◄──────────────────── 401 / 409
@@ -373,7 +465,7 @@ The exception classes live in `common/errors.py`. Raise them in `pki/` and `mess
 ProjectDesc requires that **all cryptographic steps be shown in the GUI**: handshakes, key generation, and certificate activity.
 
 - Any module calls `common.steps.emit(category, title, detail)` at each meaningful step. Categories are `KEYGEN`, `CERT`, `HANDSHAKE`, `ENCRYPT`, `DECRYPT`, `HMAC`, and `ERROR`.
-- The GUI calls `common.steps.subscribe(...)` once and shows the events in a scrolling "Crypto steps" panel, using shortened hex for keys, IVs, and digests.
+- `messaging/main.py` calls `common.steps.subscribe(hub.step)` once. The page shows the events live in a scrolling "Crypto steps" panel with category filters. Use shortened hex for keys, IVs, and digests.
 - Emit high-level steps, not per-round internals. Good examples: "RSA 2048-bit key pair generated (n = 0x…)", "CSR signed", "Cert signature OK", "DH g^a sent", "Session keys derived", "AES-CBC encrypt, IV = …", "HMAC OK".
 - The CA has no GUI. It reports its steps (CSR checked, certificate signed, renewal) in its console log.
 
@@ -388,7 +480,7 @@ ProjectDesc requires that **all cryptographic steps be shown in the GUI**: hands
 | 3 | SHA-256 + HMAC, test vectors, compiles crypto docs | `sha256_hmac/` |
 | 4 | CA server: root cert, CSR checks, signing, renewal, retrieval API | `ca/` (+ `common/x509_codec.py` with M5) |
 | 5 | Instance initialization + PKI client: keygen, CSR, enroll/renew, storage, peer cert verification | `pki/` (+ `common/x509_codec.py` with M4) |
-| 6 | Messaging server + networking: handshake, send/receive, errors, GUI | `messaging/` |
+| 6 | App server (control panel, user directory, process management) + messaging server + networking: handshake, send/receive, errors, GUI | `launcher/`, `messaging/` |
 | All | Shared helpers, end-to-end test | `common/`, `tests/` |
 
 ---
@@ -399,18 +491,17 @@ ProjectDesc requires that **all cryptographic steps be shown in the GUI**: hands
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-# terminal 1: CA (first run creates data/ca/root_ca.crt)
-python -m ca.server
-cp data/ca/root_ca.crt config/root_ca.crt       # trusted initial configuration
-
-# terminal 2: Alice  (reads config/alice.json)
-python -m messaging.main --id alice
-
-# terminal 3: Bob    (reads config/bob.json)
-python -m messaging.main --id bob
+python -m launcher          # app server on :5000; starts the CA on :5001 and every registered user
 ```
 
-Two GUI windows open. Pick the peer, send a message, and watch it arrive decrypted on the other side, with every crypto step listed in the steps panel.
+1. Open **http://localhost:5000/** (the control panel).
+2. Add users, for example `alice` then `bob`. Each one starts on the next port (5002, 5003, …).
+3. Click **Open** on each user to get its chat GUI in a new tab.
+4. Pick the peer, run the handshake, send a message, and watch it arrive decrypted on the other side, with every crypto step listed in the steps panel.
+
+Users are remembered in `config/users.json` and restart with the app server. Child-process output goes to `data/logs/`. Stopping the app server (Ctrl+C) stops the CA and all users.
+
+To run one piece by hand while debugging, use `python -m ca.server --port 5001` or `python -m messaging.main --id alice`. The user must already exist in the control panel. A service that you start yourself shows as "Online (external)" in the control panel.
 
 Tests:
 
@@ -420,4 +511,4 @@ pytest aes/                             # one member's tests
 pytest aes/tests/test_aes.py::test_name # a single test
 ```
 
-**Failure demos for the presentation:** stop the CA · wait for a short-lived cert to expire (auto-renewal) · tamper with a cert file (signature fails) · edit ciphertext in transit (HMAC fails).
+**Failure demos for the presentation:** stop the CA from the control panel · wait for a short-lived cert to expire (auto-renewal) · tamper with a cert file (signature fails) · edit ciphertext in transit (HMAC fails).

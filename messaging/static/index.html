@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SecureChat</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%231F6F5F'/%3E%3Cpath d='M6 7.5h12a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-7l-3.5 2.6V16H6a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z' fill='%236FCF97'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/ui/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 17h-8.2l-4.3 3.2V17H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5z" fill="#6FCF97"/>
+        <path d="M8 10h8M8 13h5" stroke="#1F6F5F" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      <span class="brand-name">SecureChat</span>
+      <span class="brand-sep">/</span>
+      <span class="brand-page" id="identity">…</span>
+    </div>
+    <div class="top-right">
+      <a class="top-link" id="panel-link" href="#" target="_blank" rel="noopener" hidden>Control panel ↗</a>
+      <span class="conn" id="conn"><i></i><span>Connecting…</span></span>
+      <button class="top-toggle" id="steps-toggle" type="button" aria-pressed="true" aria-controls="steps-panel">
+        Crypto steps <span class="unseen" id="unseen" hidden></span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell" id="shell">
+    <aside class="sidebar">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Certificate</h2>
+          <button class="btn sm" id="renew-btn" type="button">Renew</button>
+        </div>
+        <p class="status-line"><span class="dot" id="cert-dot"></span><span id="cert-status">No certificate</span></p>
+        <dl class="kv">
+          <dt>Subject</dt><dd id="cert-subject">—</dd>
+          <dt>Issuer</dt><dd id="cert-issuer">—</dd>
+          <dt>Serial</dt><dd id="cert-serial">—</dd>
+          <dt>Expires</dt><dd id="cert-expires">—</dd>
+        </dl>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>Peers</h2><span class="count" id="peer-count"></span></div>
+        <ul class="peers" id="peers"></ul>
+      </section>
+
+      <section class="panel" id="handshake-panel" hidden>
+        <h2 id="handshake-title">Handshake</h2>
+
+        <fieldset class="choice">
+          <legend>Key exchange</legend>
+          <div class="segmented" data-group="kex">
+            <button type="button" data-value="DH" aria-pressed="true">Diffie-Hellman</button>
+            <button type="button" data-value="RSA" aria-pressed="false">RSA</button>
+          </div>
+          <p class="hint" id="kex-hint"></p>
+        </fieldset>
+
+        <fieldset class="choice">
+          <legend>Cipher</legend>
+          <div class="segmented" data-group="mode">
+            <button type="button" data-value="CBC" aria-pressed="true">AES-CBC</button>
+            <button type="button" data-value="CFB" aria-pressed="false">AES-CFB</button>
+          </div>
+          <p class="hint" id="mode-hint"></p>
+        </fieldset>
+
+        <button class="btn primary block" id="handshake-btn" type="button">Start handshake</button>
+        <p class="hint session-note" id="session-note" hidden></p>
+      </section>
+    </aside>
+
+    <main class="chat">
+      <div class="chat-head">
+        <h1 id="chat-title">No peer selected</h1>
+        <span class="chat-session" id="chat-session"></span>
+      </div>
+      <div class="messages" id="messages"></div>
+      <form class="composer" id="composer" autocomplete="off">
+        <input id="msg-input" placeholder="Write a message" maxlength="4000" disabled aria-label="Message">
+        <button class="btn primary" id="send-btn" type="submit" disabled>Send</button>
+      </form>
+    </main>
+
+    <aside class="steps-panel" id="steps-panel">
+      <div class="steps-head">
+        <h2>Crypto steps</h2>
+        <span class="count" id="step-count"></span>
+        <button class="btn sm" id="clear-steps" type="button">Clear</button>
+        <button class="icon-btn" id="steps-close" type="button" aria-label="Hide crypto steps">×</button>
+      </div>
+      <nav class="filters" id="filters" aria-label="Filter steps"></nav>
+      <ol class="steps" id="steps"></ol>
+    </aside>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script src="/ui/static/app.js"></script>
+</body>
+</html>

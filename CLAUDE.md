@@ -4,22 +4,24 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-This is a university team project: an end-to-end encrypted messaging app with a simple PKI. It uses Python, **FastAPI + Uvicorn** for HTTP, httpx as the client, and Tkinter for the GUI. The source of truth:
+This is a university team project: an end-to-end encrypted messaging app with a simple PKI. It uses Python, **FastAPI + Uvicorn** for HTTP, httpx as the client, and web GUIs in vanilla HTML/CSS/JS with no build step (`launcher/static/`, `messaging/static/`). The source of truth:
 
 - [Docs/ProjectDesc.md](Docs/ProjectDesc.md): the official requirements. Treat it as fixed and do not edit it.
 - [Docs/Architecture.md](Docs/Architecture.md): folder layout, module interfaces (§4), HTTP API and status codes (§5, §11), flows, and the GUI step-logging design (§12).
 - [Docs/MemberRoles.md](Docs/MemberRoles.md): what each of the six members owns.
 
-The repo is currently a skeleton. Modules hold signatures that raise `NotImplementedError`.
+The crypto, CA and PKI modules are still skeletons whose signatures raise `NotImplementedError`. Implemented so far: `launcher/`, `common/steps.py`, and in `messaging/` the web GUI, `main.py`, and `server.py` (only `/health`; `/handshake` and `/message` are still TODO).
+
+## Runtime topology
+
+`python -m launcher` starts the **app server on :5000**: the control panel, plus the user directory at `GET /api/users`. It starts the **CA on :5001** (`python -m ca.server --port 5001`) and one **user instance per registered user on :5002+** (`python -m messaging.main --id <name>`) as child processes, logging to `data/logs/`. Adding a user writes `config/<name>.json`, puts its enrollment token into `config/ca.json`, and registers it in `config/users.json`. Instances poll the directory to discover peers. The launcher copies `data/ca/root_ca.crt` to `config/root_ca.crt` locally.
 
 ## Commands
 
 ```bash
-pip install -r requirements.txt
-python -m ca.server                      # CA on :5000; first run writes data/ca/root_ca.crt
-cp data/ca/root_ca.crt config/root_ca.crt
-python -m messaging.main --id alice      # reads config/alice.json (port 5001)
-python -m messaging.main --id bob        # reads config/bob.json (port 5002)
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # system Python lacks httpx
+.venv/bin/python -m launcher             # everything; control panel at http://localhost:5000/
+python -m messaging.main --id alice      # one instance by hand (user must already be added)
 pytest                                   # all tests
 pytest aes/                              # one member's tests
 pytest aes/tests/test_aes.py::test_name  # single test
@@ -27,21 +29,23 @@ pytest aes/tests/test_aes.py::test_name  # single test
 
 ## Layout: one top-level folder per member
 
-`rsa_dh/` (M1), `aes/` (M2), `sha256_hmac/` (M3), `ca/` (M4), `pki/` (M5), `messaging/` (M6). Each folder has its own `tests/`. Shared code lives in `common/` (encoding, error classes, `steps.py` GUI events, and `x509_codec.py` shared by M4 and M5). The end-to-end test lives in `tests/`. Keep each change inside the folder of the member it belongs to. Modules call each other only through the public functions listed in Architecture.md §4.
+`rsa_dh/` (M1), `aes/` (M2), `sha256_hmac/` (M3), `ca/` (M4), `pki/` (M5), `launcher/` + `messaging/` (M6). Each folder has its own `tests/`. Shared code lives in `common/` (encoding, error classes, `steps.py` GUI events, and `x509_codec.py` shared by M4 and M5). The end-to-end test lives in `tests/`. Keep each change inside the folder of the member it belongs to. Modules call each other only through the public functions listed in Architecture.md §4.
 
-`config/` is committed: settings for the CA and each instance, enrollment tokens, and `peers.json`. `data/` holds generated keys and certificates and is gitignored. So is `config/root_ca.crt`.
+Only `config/launcher.json` and `config/ca.json` are committed. Per-user configs, `users.json` and `root_ca.crt` are generated and gitignored, and so is `data/` (keys, certificates, logs). There is no static peer list.
 
 ## Hard constraints
 
 - **Core crypto must be written from scratch.** This covers RSA, DH, AES-128 (CBC + CFB, PKCS#7), SHA-256, and HMAC-SHA256. Never use `hashlib`, `hmac`, `cryptography`, `pycryptodome`, or similar for these operations.
 - An X.509/CSR library may be used **only to encode and parse** certificates (`asn1crypto`, in `common/x509_codec.py`). All signing and verification goes through our own `rsa_sign`/`rsa_verify` and `sha256`. Don't use `cryptography`'s certificate builder: it can only sign with its own key objects.
 - **Every crypto step must appear in the GUI**: key generation, handshakes, and certificate enroll/renew/fetch/verify. Report each step with `common.steps.emit(category, title, detail)`.
-- Private keys never leave `data/<identity>/`. `root_ca.crt` reaches each instance only by a manual copy, never over the network.
+- Private keys never leave `data/<identity>/`. `root_ca.crt` reaches instances only through a local file copy (done by the launcher), never over the network.
 - Check peer certificates in this order: CA signature, then validity dates, then subject matches the peer. Abort the handshake if any check fails.
+- The handshake initiator picks the key exchange (`DH` = signed Diffie-Hellman, or `RSA` = key transport) and the cipher mode (`CBC`/`CFB`). Both are fixed for the session, and every signature covers `kex‖mode`. See Architecture.md §7. `hub.on_handshake(peer, kex, mode)`, `hub.on_send(peer, text)`; call `hub.set_session(peer, True, kex, mode)` on both sides.
 
 ## FastAPI specifics
 
 - Register a `RequestValidationError` handler that returns **400**, not FastAPI's default 422. The team's agreed status codes depend on it.
 - The JSON field `from` is a Python keyword, so the Pydantic models use `from_: str = Field(alias="from")`. Binary fields are base64 in JSON.
-- In an instance, Tkinter owns the main thread and Uvicorn runs in a daemon thread. Route handlers never touch widgets. They push events to a `queue.Queue`, which the GUI polls with `root.after`.
+- The GUI is the instance's own FastAPI app: `/` serves the page and `/ui/*` serves its API. `messaging/ui.py`'s `UIHub` holds the page state and pushes changes over SSE (`/ui/events`). Its methods are thread-safe, so update the GUI by calling `hub.step/message/error/set_session/set_cert/set_peers` from anywhere in the instance. Wire crypto steps with `common.steps.subscribe(hub.step)`.
+- No fake or demo data in the GUIs; panels start empty and show empty-state hints.
 - Test the APIs with `fastapi.testclient.TestClient`.

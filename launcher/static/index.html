@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SecureChat Control Panel</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%231F6F5F'/%3E%3Cpath d='M6 7.5h12a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-7l-3.5 2.6V16H6a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z' fill='%236FCF97'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/launcher.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 17h-8.2l-4.3 3.2V17H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5z" fill="#6FCF97"/>
+        <path d="M8 10h8M8 13h5" stroke="#1F6F5F" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      <span class="brand-name">SecureChat</span>
+      <span class="brand-sep">/</span>
+      <span class="brand-page">Control panel</span>
+    </div>
+    <span class="conn" id="conn"><i></i><span>Connecting…</span></span>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>Certificate authority</h2>
+        <ul class="services" id="ca"></ul>
+        <p class="meta" id="ca-root"></p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Users</h2>
+          <span class="count" id="user-count"></span>
+        </div>
+        <form class="add-user" id="add-form" autocomplete="off">
+          <input id="new-name" placeholder="Name, e.g. alice" maxlength="20" required aria-label="New user name"
+                 pattern="[a-z][a-z0-9_\-]{1,19}" title="2-20 characters: lowercase letters, digits, - or _, starting with a letter">
+          <button class="btn primary" id="add-btn" type="submit">Add</button>
+        </form>
+        <p class="form-error" id="add-error" hidden></p>
+        <ul class="services" id="users"></ul>
+      </section>
+    </aside>
+
+    <main class="guide">
+      <article>
+        <h1>How this works</h1>
+        <p class="lead">
+          This panel runs every part of the messaging system on your machine. It starts the certificate
+          authority and one chat instance per user, and lets you add, stop and open them from the list on the left.
+        </p>
+
+        <figure class="diagram">
+          <svg viewBox="0 0 640 230" role="img" aria-labelledby="diagram-title">
+            <title id="diagram-title">The app server starts the CA and the user instances; users enroll with the CA and message each other directly.</title>
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0L10 5L0 10z" fill="#6E7F7A"/>
+              </marker>
+            </defs>
+            <rect x="220" y="10" width="200" height="54" rx="6" fill="#1F6F5F"/>
+            <text x="320" y="33" text-anchor="middle" class="d-title light">App server</text>
+            <text x="320" y="51" text-anchor="middle" class="d-sub light" data-port="app">:5000</text>
+
+            <rect x="40" y="150" width="180" height="54" rx="6" fill="#FFFFFF" stroke="#2FA084"/>
+            <text x="130" y="173" text-anchor="middle" class="d-title">Certificate authority</text>
+            <text x="130" y="191" text-anchor="middle" class="d-sub" data-port="ca">:5001</text>
+
+            <rect x="428" y="144" width="180" height="54" rx="6" fill="#FFFFFF" stroke="#D9DEDC"/>
+            <rect x="420" y="150" width="180" height="54" rx="6" fill="#FFFFFF" stroke="#2FA084"/>
+            <text x="510" y="173" text-anchor="middle" class="d-title">User instances</text>
+            <text x="510" y="191" text-anchor="middle" class="d-sub" data-port="users">:5002 and up</text>
+
+            <path d="M270 64 L160 146" class="d-line" marker-end="url(#arrow)"/>
+            <path d="M370 64 L480 146" class="d-line" marker-end="url(#arrow)"/>
+            <text x="190" y="100" text-anchor="end" class="d-label">starts</text>
+            <text x="450" y="100" class="d-label">starts, lists peers</text>
+
+            <path d="M416 177 L224 177" class="d-line" marker-end="url(#arrow)"/>
+            <text x="320" y="170" text-anchor="middle" class="d-label">enroll, fetch certificates</text>
+            <text x="510" y="222" text-anchor="middle" class="d-label">signed key exchange, encrypted messages</text>
+          </svg>
+        </figure>
+
+        <h2>Getting started</h2>
+        <ol class="steps">
+          <li><strong>Add a user.</strong> Type a name in the sidebar and press Add. The user gets the next free port and starts right away.</li>
+          <li><strong>Add a second user</strong> so there is someone to talk to.</li>
+          <li><strong>Open</strong> each user. Their chat page opens in a new tab.</li>
+          <li>In one chat, pick the other user and run the <strong>handshake</strong>, then send a message. Every cryptographic step is listed on the right of the chat page.</li>
+        </ol>
+
+        <h2>The three parts</h2>
+        <table class="ports">
+          <thead><tr><th>Port</th><th>Part</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td data-port="app">:5000</td><td>App server</td><td>This page. Starts and stops the other processes and keeps the list of users that instances use to find each other.</td></tr>
+            <tr><td data-port="ca">:5001</td><td>Certificate authority</td><td>Signs a certificate for each user, binding the user's name to their public key, and hands out certificates on request.</td></tr>
+            <tr><td data-port="users">:5002+</td><td>User instance</td><td>One per user. Holds that user's private key, runs the chat page, and exchanges encrypted messages with other users.</td></tr>
+          </tbody>
+        </table>
+
+        <h2>What adding a user does</h2>
+        <ul>
+          <li>Writes <code>config/&lt;name&gt;.json</code> with the user's port, the CA address and a one-time enrollment token.</li>
+          <li>Gives the same token to the CA, so it will only sign a certificate for that name when the request carries the token.</li>
+          <li>Starts the instance. It generates its own key pair and enrolls with the CA. The private key stays in <code>data/&lt;name&gt;/</code> and is never sent anywhere.</li>
+          <li>Within a few seconds the new user appears in every other user's peer list.</li>
+        </ul>
+        <p>Removing a user stops the instance, revokes its token and deletes its config. Its keys are kept on disk.</p>
+
+        <h2>Status in the sidebar</h2>
+        <dl class="states">
+          <dt><span class="dot online"></span>Online</dt><dd>Running and answering requests.</dd>
+          <dt><span class="dot starting"></span>Starting</dt><dd>The process is up but not answering yet. Usually clears within a second or two.</dd>
+          <dt><span class="dot"></span>Stopped</dt><dd>Not running. Press Start to bring it back.</dd>
+          <dt><span class="dot error"></span>Exited</dt><dd>The process quit on its own. Its last log lines appear under it.</dd>
+          <dt><span class="dot online"></span>External</dt><dd>Running, but started outside this panel, for example from a terminal, so the panel can't stop it.</dd>
+        </dl>
+
+        <h2>Trust</h2>
+        <p>
+          Every instance trusts the CA through its root certificate. The panel copies that file from
+          <code>data/ca/</code> to <code>config/root_ca.crt</code> on disk after the CA's first run. It is never
+          downloaded over the network, so an attacker on the network can't swap in their own CA.
+        </p>
+
+        <h2>When something goes wrong</h2>
+        <p>
+          Each process writes its output to <code>data/logs/</code>: <code>ca.log</code> and
+          <code>user-&lt;name&gt;.log</code>. Stopping this panel with Ctrl+C stops the CA and every user too.
+        </p>
+      </article>
+    </main>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script src="/static/launcher.js"></script>
+</body>
+</html>

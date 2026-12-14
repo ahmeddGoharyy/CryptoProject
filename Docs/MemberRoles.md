@@ -36,6 +36,7 @@ GET /certificate/<identity> returns the certificate for that identity.
 Checks before signing: the CSR's own signature, and whether the requester is allowed to claim that identity (for example, with a pre-shared enrollment token).
 Signing: issue an X.509 certificate with a validity period, signed with Member 1's RSA.
 Storage and errors: keep a store of issued certificates, and send proper error codes for rejected, missing or malformed requests.
+Runs on port 5001 and is started by the app server (python -m ca.server --port 5001). Re-read config/ca.json on every /enroll and /renew, because the app server adds a user's enrollment token while the CA is running. Serve GET /health for the control panel.
 Explains: the PKI architecture and the CA side of the certificate lifecycle.
 
 
@@ -55,14 +56,15 @@ Explains: enrollment, renewal and verification from the instance's side.
 
 
 Member 6: Messaging app server and networking
-Folder: messaging/ (main.py, server.py, client.py, handshake.py, session.py, schemas.py, gui.py, tests/)
-Instance HTTP server (FastAPI, run by Uvicorn in a background thread so Tkinter keeps the main thread):
+Folders: launcher/ (app server on :5000) and messaging/ (main.py, server.py, client.py, handshake.py, session.py, schemas.py, ui.py, static/, tests/)
+App server (control panel) on port 5000: starts the CA (:5001) and one instance per user (:5002, :5003, …). It has an Open button for each, can add and remove users while running (writing their config and enrollment token), and serves the user directory that instances read to find their peers.
+Instance HTTP server (FastAPI, run by Uvicorn):
 /handshake runs the key exchange.
 /message receives encrypted messages.
-Key exchange: A and B swap DH public values, each signed with its own RSA key. Each side checks the other's signature against the public key from the verified certificate (Member 5's code), then both compute the same AES key.
+Key exchange: the user who starts the handshake chooses Diffie-Hellman or RSA, and AES-CBC or AES-CFB, in the chat page. With DH, A and B swap DH public values, each signed with its own RSA key. With RSA, A sends a random session secret encrypted with B's certified RSA key and signs it. Either way, each side checks the other's signature against the public key from the verified certificate (Member 5's code), and both end up with the same AES and HMAC keys. The chosen mode is fixed for the session (Architecture.md section 7).
 Messaging: encrypt with AES plus HMAC and send with HTTP POST. On arrival, check the HMAC and decrypt.
 Errors: handle malformed requests, key mismatches and failed handshakes, with the right HTTP response codes.
-GUI: a simple Tkinter interface showing identity, certificate status, a peer selector, a chat window, error pop-ups, and a "Crypto steps" panel that lists every key generation, handshake and certificate step (ProjectDesc requires this).
+GUI: a web page served by the instance itself (http://localhost:<port>/, live updates over Server-Sent Events) showing identity, certificate status, a peer selector, a chat window, error toasts, and a "Crypto steps" panel that lists every key generation, handshake and certificate step (ProjectDesc requires this).
 Explains: the full flow from handshake to a delivered message.
 
 Everyone
