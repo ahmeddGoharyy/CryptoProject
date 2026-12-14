@@ -214,6 +214,29 @@ emit(category, title, detail="")                      # report a crypto step to 
 subscribe(callback)                                   # the UI hub registers once (hub.step)
 ```
 
+### 4.1 Shared contracts (proposed by Member 4, to be confirmed by Members 1 and 5)
+
+ProjectDesc does not define these, so they are fixed here. Change them only after telling the team.
+
+**RSA signatures (Member 1).** `rsa_sign` / `rsa_verify` use standard RSASSA-PKCS1-v1_5 with SHA-256 (the hash is wrapped in the usual DigestInfo before padding). The signature is big-endian bytes, as long as the modulus (256 bytes for a 2048-bit key). Certificates are marked `sha256WithRSAEncryption`. Keys are plain tuples: `pub = (n, e)`, `priv = (n, d)`.
+
+**`common/x509_codec.py` (Members 4 + 5).** Certificates and CSRs are PEM `bytes`. The codec only encodes and parses; it never signs. Times are timezone-aware UTC `datetime` objects.
+
+```python
+build_csr(identity, rsa_pub, rsa_priv) -> bytes     # M5: signs the CSR body with rsa_sign
+parse_csr(csr_pem) -> {"identity": str, "rsa_pub": (n, e),
+                       "tbs": bytes, "signature": bytes}   # M4 checks signature over tbs
+build_tbs_certificate(subject, issuer, serial, not_before, not_after, rsa_pub) -> bytes  # DER
+assemble_certificate(tbs, signature) -> bytes        # PEM, signature = rsa_sign(ca_priv, tbs)
+parse_certificate(cert_pem) -> {"subject": str, "issuer": str, "serial": int,
+                                "not_before": datetime, "not_after": datetime,
+                                "rsa_pub": (n, e), "tbs": bytes, "signature": bytes}
+```
+
+To check a certificate: `rsa_verify(ca_pub, parsed["tbs"], parsed["signature"])`.
+
+**Renewal rules (Member 4).** `/renew` is accepted only when the identity's stored certificate has expired, the token is valid, and the CSR signature is valid for that same identity. The CSR may carry a new public key. If the stored certificate is still valid, the CA answers 409. `/enroll` for an identity that already has a certificate also answers 409.
+
 ---
 
 ## 5. HTTP API Reference
@@ -239,7 +262,7 @@ All three servers are FastAPI apps run with Uvicorn. Request and response bodies
 | Method | Path | Body | Success | Errors |
 |---|---|---|---|---|
 | POST | `/enroll` | `{csr, token}` | `201 {certificate}` | 400 malformed CSR · 401 bad token · 403 identity not allowed · 409 already enrolled |
-| POST | `/renew` | `{csr, token}` | `200 {certificate}` | 400 · 401 · 404 no previous cert |
+| POST | `/renew` | `{csr, token}` | `200 {certificate}` | 400 · 401 · 404 no previous cert · 409 certificate not expired yet |
 | GET | `/certificate/{identity}` | — | `200 {certificate}` | 404 unknown identity · 410 expired |
 | GET | `/health` | — | `200` | — |
 
@@ -512,3 +535,16 @@ pytest aes/tests/test_aes.py::test_name # a single test
 ```
 
 **Failure demos for the presentation:** stop the CA from the control panel · wait for a short-lived cert to expire (auto-renewal) · tamper with a cert file (signature fails) · edit ciphertext in transit (HMAC fails).
+
+---
+
+## 15. What Member 4 (CA) needs from the others
+
+| From | Needs | Used for |
+|---|---|---|
+| Member 1 | `rsa_generate_keypair`, `rsa_sign`, `rsa_verify` as in §4.1 | CA key pair, signing certificates, checking CSR signatures |
+| Member 3 | `sha256` | certificate fingerprints; M1 signs `sha256(data)` |
+| Member 5 | `build_csr` and `parse_certificate` following §4.1; the CSR `identity` equals the `CN` it wants | enrollment against the CA |
+| Everyone | `common.steps.emit` and `common/errors.py` | CA console log |
+
+Until Members 1 and 3 push their code, the CA tests use temporary fakes kept inside `ca/tests/`.
