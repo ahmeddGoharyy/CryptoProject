@@ -122,7 +122,72 @@ class CertificateAuthority:
         )
         return x509_codec.assemble_certificate(tbs, rsa_sign(self.priv, tbs))
 
+    # ------------------------------------------------------------ checking a request
+
+    def _identity_for_token(self, token: str):
+        """Return the identity a token belongs to, or None. Constant-time compare per token."""
+        match = None
+        for identity, expected in self.config.enrollment_tokens.items():
+            if secrets.compare_digest(expected.encode(), token.encode()):
+                match = identity
+        return match
+
+    def _check_request(self, csr_pem: bytes, token: str) -> dict:
+        """Validate a CSR + token and return the parsed CSR.
+
+        Order: well-formed CSR (400), known token (401), token allows this identity (403),
+        CSR signature valid (400). Nothing is signed before all four pass.
+        """
+        try:
+            csr = x509_codec.parse_csr(csr_pem)
+        except ValueError as exc:
+            log.warning("rejected: malformed CSR (%s)", exc)
+            raise BadRequest(f"malformed CSR: {exc}") from None
+        identity = csr["identity"]
+        if not store.is_valid_identity(identity):
+            raise BadRequest("CSR identity has unsupported characters")
+        owner = self._identity_for_token(token)
+        if owner is None:
+            log.warning("rejected: unknown enrollment token (CSR claims %r)", identity)
+            raise Unauthorized("invalid enrollment token")
+        if owner != identity:
+            log.warning("rejected: token for %r used to claim identity %r", owner, identity)
+            raise Forbidden(f"this token does not allow identity {identity!r}")
+        if not rsa_verify(csr["rsa_pub"], csr["tbs"], csr["signature"]):
+            log.warning("rejected: CSR signature for %r does not verify", identity)
+            raise BadRequest("CSR signature is invalid")
+        log.info("CSR for %r checked: token OK, signature OK", identity)
+        return csr
+
+    # ------------------------------------------------------------ signing
+
+    def _sign_certificate(self, identity: str, rsa_pub) -> bytes:
+        now = self.clock()
+        tbs = x509_codec.build_tbs_certificate(
+            subject=identity,
+            issuer=self.config.root_subject,
+            serial=secrets.randbits(63) + 1,
+            not_before=now,
+            not_after=now + timedelta(seconds=self.config.cert_validity_seconds),
+            rsa_pub=rsa_pub,
+        )
+        cert = x509_codec.assemble_certificate(tbs, rsa_sign(self.priv, tbs))
+        store.save_certificate(identity, cert, self.issued_dir)
+        log.info("certificate signed and stored for %r (valid %ds)", identity, self.config.cert_validity_seconds)
+        return cert
+
+    def issue_certificate(self, csr_pem: bytes, token: str) -> bytes:
+        """POST /enroll: issue the first certificate for an identity."""
+        csr = self._check_request(csr_pem, token)
+        if store.has_certificate(csr["identity"], self.issued_dir):
+            raise Conflict(f"{csr['identity']!r} is already enrolled; use /renew after it expires")
+        return self._sign_certificate(csr["identity"], csr["rsa_pub"])
+
 
 def load_or_create_ca(data_dir=DEFAULT_DATA_DIR, config: CAConfig = None, clock=_utcnow) -> CertificateAuthority:
     """Build the CA object, creating its keys and root certificate on first run."""
     return CertificateAuthority(data_dir, config, clock).load_or_create()
+
+
+def issue_certificate(ca: CertificateAuthority, csr_pem: bytes, token: str) -> bytes:
+    return ca.issue_certificate(csr_pem, token)
