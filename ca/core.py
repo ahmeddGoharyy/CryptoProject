@@ -169,6 +169,7 @@ class CertificateAuthority:
             not_before=now,
             not_after=now + timedelta(days=self.config.root_validity_days),
             rsa_pub=self.pub,
+            is_ca=True,
         )
         return x509_codec.assemble_certificate(tbs, rsa_sign(self.priv, tbs))
 

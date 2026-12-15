@@ -68,7 +68,7 @@ In this order; nothing is signed until all pass:
 no certificate --/enroll--> valid --(validity ends)--> expired --/renew--> valid
 ```
 
-Issued certificates are X.509 v3 with `CN=<identity>`, issuer `CN=Project Root CA`, a random serial, the validity window and the instance's RSA public key. The signature is `rsa_sign(ca_priv, tbs_certificate)` using our own RSA and SHA-256. A renewed certificate replaces the stored one, and may carry a new public key.
+The root certificate is marked `CA:TRUE` (key usage: certificate signing); issued certificates are `CA:FALSE` (digital signature). That is what lets standard tools such as OpenSSL accept the chain (`openssl verify -CAfile root_ca.crt alice.crt` prints OK). Issued certificates are X.509 v3 with `CN=<identity>`, issuer `CN=Project Root CA`, a random serial, the validity window and the instance's RSA public key. The signature is `rsa_sign(ca_priv, tbs_certificate)` using our own RSA and SHA-256. A renewed certificate replaces the stored one, and may carry a new public key.
 
 Certificates are stored in `data/ca/issued/<identity>.crt`. Identities are limited to letters, digits, `_`, `.`, `-` (max 64, not starting with a dot) so a request can never reach other files.
 
