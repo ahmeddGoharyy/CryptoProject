@@ -36,13 +36,13 @@ GET /certificate/<identity> returns the certificate for that identity.
 Checks before signing: the CSR's own signature, and whether the requester is allowed to claim that identity (for example, with a pre-shared enrollment token).
 Signing: issue an X.509 certificate with a validity period, signed with Member 1's RSA.
 Storage and errors: keep a store of issued certificates, and send proper error codes for rejected, missing or malformed requests.
-Runs on port 5001 and is started by the app server (python -m ca.server --port 5001). Re-read config/ca.json on every /enroll and /renew, because the app server adds a user's enrollment token while the CA is running. Serve GET /health for the control panel.
+Runs on port 55551 and is started by the app server (python -m ca.server --port 55551). Re-read config/ca.json on every /enroll and /renew, because the app server adds a user's enrollment token while the CA is running. Serve GET /health for the control panel.
 Explains: the PKI architecture and the CA side of the certificate lifecycle.
 
 
 Member 5: Instance initialization and certificate handling
 Folder: pki/ (config.py, storage.py, enrollment.py, verify.py, tests/), plus common/x509_codec.py shared with Member 4
-Startup: load the instance's settings (its identity, its port, the CA address and the trusted root certificate), then generate its RSA and DH keys.
+Startup: load the instance's settings (its identity, its port, the CA address and the trusted root certificate), then load or generate its RSA key pair. (DH key pairs are not made at startup: the handshake creates a fresh one each time, which is what gives forward secrecy; see Architecture.md section 7a.)
 Certificate check: if there's no certificate, build a CSR and enroll; if the certificate has expired, renew it.
 Local storage: keep the certificate and private key safely on the instance. The private key never leaves it.
 Peer certificates:
@@ -56,8 +56,8 @@ Explains: enrollment, renewal and verification from the instance's side.
 
 
 Member 6: Messaging app server and networking
-Folders: launcher/ (app server on :5000) and messaging/ (main.py, server.py, client.py, handshake.py, session.py, schemas.py, ui.py, static/, tests/)
-App server (control panel) on port 5000: starts the CA (:5001) and one instance per user (:5002, :5003, …). It has an Open button for each, can add and remove users while running (writing their config and enrollment token), and serves the user directory that instances read to find their peers.
+Folders: launcher/ (app server on :55550) and messaging/ (main.py, server.py, client.py, handshake.py, session.py, schemas.py, ui.py, static/, tests/)
+App server (control panel) on port 55550: starts the CA (:55551) and one instance per user (:55552, :55553, …). It has an Open button for each, can add and remove users while running (writing their config and enrollment token), and serves the user directory that instances read to find their peers.
 Instance HTTP server (FastAPI, run by Uvicorn):
 /handshake runs the key exchange.
 /message receives encrypted messages.

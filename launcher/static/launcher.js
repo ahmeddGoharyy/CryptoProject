@@ -94,6 +94,7 @@ function serviceItem(svc, name, actions) {
 
 function renderCA(ca, rootTrusted) {
   $("ca").replaceChildren(serviceItem(ca, "CA", [
+    linkButton("Open ↗", `${ca.url}/`, ca.online, true),
     linkButton("API docs", `${ca.url}/docs`, ca.online),
     ...startStop(ca, "/api/ca"),
   ]));

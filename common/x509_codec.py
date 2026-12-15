@@ -75,7 +75,25 @@ def build_csr(identity: str, rsa_pub, rsa_priv) -> bytes:
         "CERTIFICATE REQUEST".
     The CA's parse_csr (below) reads exactly this shape.
     """
-    raise NotImplementedError
+    from rsa_dh.rsa import rsa_sign  # our own RSA; imported here so parsing never needs it
+
+    info = asn1_csr.CertificationRequestInfo(
+        {
+            "version": "v1",
+            "subject": asn1_x509.Name.build({"common_name": identity}),
+            "subject_pk_info": _public_key_info(rsa_pub),
+            "attributes": [],
+        }
+    )
+    tbs = info.dump()
+    request = asn1_csr.CertificationRequest(
+        {
+            "certification_request_info": info,
+            "signature_algorithm": _SIG_ALGORITHM,
+            "signature": rsa_sign(rsa_priv, tbs),
+        }
+    )
+    return _armor("CERTIFICATE REQUEST", request.dump())
 
 
 def parse_csr(csr_pem: bytes) -> dict:

@@ -257,11 +257,11 @@ Neither mode protects integrity on its own. Flipping ciphertext bits flips plain
 | CA root key, user keys | RSA keygen (Miller-Rabin primes) | `ca/core.py`, `pki/` on first run |
 | CSR signature (proof the requester holds the private key) | `rsa_sign` = SHA-256 + RSA | `common/x509_codec.build_csr`; checked by `ca/core.py` with `rsa_verify` |
 | Certificate signature (`sha256WithRSAEncryption`) | `rsa_sign(CA_priv, tbs)` | `ca/core.py`; peers check with `rsa_verify` against `root_ca.crt` in `pki/verify.py`: **signature → validity dates → subject** |
-| Handshake authentication | `rsa_sign` over `kex ‖ mode ‖ key material` | `messaging/handshake.py` (Architecture.md §7) |
+| Handshake authentication | `rsa_sign` over a length-prefixed transcript: both identities ‖ `kex` ‖ `mode` ‖ key material (the responder's DH signature also covers g^a) | `messaging/handshake.py` (Architecture.md §7) |
 | Session secret, DH variant | ephemeral DH, group 14 | §7a |
 | Session secret, RSA variant | 32 random bytes wrapped with RSA-OAEP (MGF1 uses SHA-256) | §7b |
 | Turning the secret into keys | HKDF = HMAC-SHA256 | `rsa_dh/kdf.py → derive_keys` |
-| RSA key-transport confirmation | `hmac_sha256(hmac_key, "confirm" ‖ kex ‖ mode)` | §7b: proves the responder really decrypted the secret |
+| RSA key-transport confirmation | `hmac_sha256(hmac_key, RSA-CONFIRM transcript)` (identities ‖ kex ‖ mode ‖ wrapped key) | §7b: proves the responder really decrypted the secret |
 | Message confidentiality | AES-128-CBC or AES-128-CFB, as chosen by the initiator | `aes/modes.py`, Architecture.md §8 |
 | Message integrity | `tag = hmac_sha256(hmac_key, iv ‖ ct)`, checked with `hmac_equal` | Architecture.md §8 |
 
@@ -278,10 +278,10 @@ The sender encrypts first and then computes the HMAC over `iv ‖ ciphertext`. T
 ```
 root_ca.crt (local file copy)
    └─ verifies (RSA + SHA-256) ──► peer certificate ──► peer RSA public key
-                                         └─ verifies handshake signature (RSA + SHA-256) over kex‖mode‖DH value / wrapped key
+                                         └─ verifies handshake signature (RSA + SHA-256) over identities‖kex‖mode‖DH values / wrapped key
                                                 └─ shared secret ──HKDF (HMAC-SHA256)──► aes_key, hmac_key
                                                                                          ├─ AES-CBC/CFB: confidentiality
                                                                                          └─ HMAC-SHA256: integrity + authenticity per message
 ```
 
-Every crypto step listed above is reported to the GUI with `common.steps.emit(...)`: key generation, the RSA wrap and unwrap, DH, key derivation, and AES encrypt and decrypt.
+Every crypto step listed above is reported to the GUI with `common.steps.emit(...)`: key generation, CSR signing, each certificate check, the RSA wrap and unwrap, handshake signatures, DH, key derivation, AES encrypt and decrypt, and HMAC checks.

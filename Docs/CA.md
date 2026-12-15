@@ -7,8 +7,8 @@ Code: `ca/` (`server.py`, `core.py`, `store.py`, `config.py`, `schemas.py`) plus
 ## Running it
 
 ```bash
-python -m launcher                 # normal way: the app server starts the CA on :5001
-python -m ca.server --port 5001    # by hand, for debugging (--port defaults to config/ca.json)
+python -m launcher                 # normal way: the app server starts the CA on :55551
+python -m ca.server --port 55551    # by hand, for debugging (--port defaults to config/ca.json)
 pytest ca/
 ```
 
@@ -17,13 +17,25 @@ On the first run the CA:
 1. generates its RSA key pair with Member 1's `rsa_generate_keypair` and saves it to `data/ca/ca.key` (never sent anywhere, gitignored);
 2. builds a self-signed root certificate (`CN=Project Root CA`, valid 10 years) and writes `data/ca/root_ca.crt`.
 
-On later runs it reloads the same key, so the CA identity never changes. Each step is written to the console log.
+On later runs it reloads the same key, so the CA identity never changes. Each step is written to the console log and to the activity list of the admin page.
+
+## Admin page
+
+Open **http://127.0.0.1:55551/** (or **Open** next to the CA in the control panel). It shows:
+
+- a summary: valid, expired and revoked certificates, users authorized but not enrolled yet, certificate lifetime;
+- the root certificate (subject, serial, key, SHA-256 fingerprint, self-signature check);
+- every issued certificate with its status, a live countdown to expiry, serial, key and fingerprint, and whether the CA's signature on the stored file still verifies (a tampered file is flagged);
+- per certificate: **Details** (all fields + PEM, copy), **Renew** (new certificate for the same key, valid from now), **⬇** (download PEM), **Revoke** (with an RFC 5280 reason);
+- the revocation list and a live activity log.
+
+**Revoke** moves the certificate to `data/ca/revoked/` and adds it to `data/ca/revoked.json`. `GET /certificate/<id>` then answers `410` with reason `revoked`, so no peer trusts it again, and the CA refuses to certify the same public key again (`403 key_revoked`): the instance must generate a new key pair. To stop a user from getting any certificate, remove the user in the control panel, which revokes its enrollment token.
 
 ## Settings (`config/ca.json`)
 
 | Key | Meaning |
 |---|---|
-| `port` | CA port (5001); `--port` on the command line overrides it |
+| `port` | CA port (55551); `--port` on the command line overrides it |
 | `cert_validity_seconds` | lifetime of issued certificates (300 s, short on purpose to demo renewal) |
 | `enrollment_tokens` | `identity -> secret token`; a token proves who may ask for which identity. The app server adds a token when a user is created, so the CA **re-reads this file on every `/enroll` and `/renew`** |
 
@@ -62,4 +74,4 @@ Certificates are stored in `data/ca/issued/<identity>.crt`. Identities are limit
 
 ## Testing
 
-`ca/tests/` covers the store, the codec, root creation, enrollment, renewal and every API status code. Until Members 1 and 3 push their code, `ca/tests/conftest.py` patches in a small fake RSA built on `pow()` and `hashlib`. The fake exists only in the tests; the CA itself imports `rsa_generate_keypair`, `rsa_sign` and `rsa_verify` from `rsa_dh.rsa`.
+`ca/tests/` covers the store, the codec, root creation, enrollment, renewal and every API status code. The tests use the team's real `rsa_sign`, `rsa_verify` and `sha256`. Only key generation is shortened: `ca/tests/conftest.py` hands the CA a key from a small cached pool of real 1024-bit keys, so each test does not generate a fresh 2048-bit key. The instance side of the lifecycle is described in `Docs/PKI.md`.

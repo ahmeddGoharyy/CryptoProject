@@ -9,18 +9,21 @@ This is a university team project: an end-to-end encrypted messaging app with a 
 - [Docs/ProjectDesc.md](Docs/ProjectDesc.md): the official requirements. Treat it as fixed and do not edit it.
 - [Docs/Architecture.md](Docs/Architecture.md): folder layout, module interfaces (§4), HTTP API and status codes (§5, §11), flows, and the GUI step-logging design (§12).
 - [Docs/MemberRoles.md](Docs/MemberRoles.md): what each of the six members owns.
+- [Docs/Crypto.md](Docs/Crypto.md): how each primitive is implemented and tested. [Docs/CA.md](Docs/CA.md) and [Docs/PKI.md](Docs/PKI.md): the certificate lifecycle from the CA's and the instance's side. [Docs/Usage.md](Docs/Usage.md): setup and message examples.
 
-The crypto, CA and PKI modules are still skeletons whose signatures raise `NotImplementedError`. Implemented so far: `launcher/`, `common/steps.py`, and in `messaging/` the web GUI, `main.py`, and `server.py` (only `/health`; `/handshake` and `/message` are still TODO).
+**Implementation status.** Everything in the project description is implemented and covered by tests (`pytest`, about 200 tests in every folder, plus an end-to-end test in `tests/`). Instance code layout: `messaging/node.py` is the glue (certificate upkeep, sessions, GUI actions, peer requests); `handshake.py` holds both key exchanges; `messages.py` holds encrypt-then-MAC. `pki/verify.fetch_and_verify(identity, peer_id)` takes the caller's identity first, because the CA URL and trusted root come from that instance's config.
+
+**Testing pattern.** `pki/`, `messaging/` and `tests/` monkeypatch `pki.config.CONFIG_DIR`, `pki.storage.DATA_DIR` and `pki.verify._now` (a shared clock for expiring certificates), and use 1024-bit RSA keys (`"rsa_bits"` in the instance config, `key_bits` in `CAConfig`) for speed.
 
 ## Runtime topology
 
-`python -m launcher` starts the **app server on :5000**: the control panel, plus the user directory at `GET /api/users`. It starts the **CA on :5001** (`python -m ca.server --port 5001`) and one **user instance per registered user on :5002+** (`python -m messaging.main --id <name>`) as child processes, logging to `data/logs/`. Adding a user writes `config/<name>.json`, puts its enrollment token into `config/ca.json`, and registers it in `config/users.json`. Instances poll the directory to discover peers. The launcher copies `data/ca/root_ca.crt` to `config/root_ca.crt` locally.
+`python -m launcher` starts the **app server on :55550**: the control panel, plus the user directory at `GET /api/users`. It starts the **CA on :55551** (`python -m ca.server --port 55551`) and one **user instance per registered user on :55552+** (`python -m messaging.main --id <name>`) as child processes, logging to `data/logs/`. Adding a user writes `config/<name>.json`, puts its enrollment token into `config/ca.json`, and registers it in `config/users.json`. Instances read the directory to discover peers each time their page polls. The launcher copies `data/ca/root_ca.crt` to `config/root_ca.crt` locally.
 
 ## Commands
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # system Python lacks httpx
-.venv/bin/python -m launcher             # everything; control panel at http://localhost:5000/
+.venv/bin/python -m launcher             # everything; control panel at http://127.0.0.1:55550/
 python -m messaging.main --id alice      # one instance by hand (user must already be added)
 pytest                                   # all tests
 pytest aes/                              # one member's tests
@@ -46,6 +49,8 @@ Only `config/launcher.json` and `config/ca.json` are committed. Per-user configs
 
 - Register a `RequestValidationError` handler that returns **400**, not FastAPI's default 422. The team's agreed status codes depend on it.
 - The JSON field `from` is a Python keyword, so the Pydantic models use `from_: str = Field(alias="from")`. Binary fields are base64 in JSON.
-- The GUI is the instance's own FastAPI app: `/` serves the page and `/ui/*` serves its API. `messaging/ui.py`'s `UIHub` holds the page state and pushes changes over SSE (`/ui/events`). Its methods are thread-safe, so update the GUI by calling `hub.step/message/error/set_session/set_cert/set_peers` from anywhere in the instance. Wire crypto steps with `common.steps.subscribe(hub.step)`.
+- **Keep it simple: no threads, locks, asyncio or live push.** This is a deliberate team decision. Pages poll their server (instance `GET /ui/state?since=N` every second, control panel `/api/status`, CA page `/admin/api/overview`). Periodic work happens inside those polls: `Node.refresh()` updates peers and renews the certificate; `/api/users` and `/api/status` copy the root certificate.
+- The GUI is the instance's own FastAPI app: `/` serves the page and `/ui/*` serves its API. `messaging/ui.py`'s `UIHub` holds the page state plus a numbered event list (steps, messages, errors). Update the GUI by calling `hub.step/message/error/set_session/set_cert/set_peers`. Wire crypto steps with `common.steps.subscribe(hub.step)`.
+- The CA has its own admin page at `/` (list, details, renew, revoke, revocation list, activity); its admin API is under `/admin/api/`.
 - No fake or demo data in the GUIs; panels start empty and show empty-state hints.
 - Test the APIs with `fastapi.testclient.TestClient`.

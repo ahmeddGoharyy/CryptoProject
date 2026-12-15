@@ -6,7 +6,7 @@ import pytest
 
 from ca.config import CAConfig
 from ca.core import BadRequest, Conflict, Forbidden, Unauthorized, load_or_create_ca
-from ca.tests.conftest import make_csr, fake_generate_keypair, fake_verify
+from ca.tests.conftest import make_csr, cached_keypair, rsa_verify
 from common import x509_codec
 
 TOKENS = {"alice": "alice-tok", "bob": "bob-tok"}
@@ -18,7 +18,7 @@ def ca(tmp_path):
 
 
 def csr_for(identity):
-    pub, priv = fake_generate_keypair()
+    pub, priv = cached_keypair()
     return make_csr(identity, pub, priv), pub
 
 
@@ -29,7 +29,7 @@ def test_enroll_issues_valid_signed_certificate(ca):
     assert cert["issuer"] == "Project Root CA"
     assert cert["rsa_pub"] == pub
     assert cert["not_after"] - cert["not_before"] == timedelta(seconds=300)
-    assert fake_verify(ca.pub, cert["tbs"], cert["signature"])
+    assert rsa_verify(ca.pub, cert["tbs"], cert["signature"])
 
 
 def test_issued_certificate_is_stored(ca):
@@ -63,11 +63,11 @@ def test_garbage_csr_is_400(ca):
 
 
 def test_csr_signed_with_wrong_key_is_400(ca):
-    pub, _ = fake_generate_keypair()
-    other = fake_generate_keypair()
+    pub, _ = cached_keypair()
+    other = cached_keypair()
     # advertise `pub` but sign with a different private key (find one with a different modulus)
     while other[0] == pub:
-        other = fake_generate_keypair()
+        other = cached_keypair()
     csr = make_csr("alice", pub, other[1])
     with pytest.raises(BadRequest):
         ca.issue_certificate(csr, "alice-tok")

@@ -17,5 +17,9 @@ class HandshakeError(Exception):
     """A DH handshake signature failed or the peer response was invalid."""
 
 
+class PeerUnavailableError(Exception):
+    """Another instance could not be reached over HTTP."""
+
+
 class IntegrityError(Exception):
     """HMAC mismatch: the message was tampered with or keys do not match."""

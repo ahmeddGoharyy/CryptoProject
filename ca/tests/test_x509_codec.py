@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from ca.tests.conftest import make_csr, fake_generate_keypair, fake_sign, fake_verify
+from ca.tests.conftest import make_csr, cached_keypair, rsa_sign, rsa_verify
 from common import x509_codec as codec
 
 
@@ -13,27 +13,27 @@ def _now():
 
 
 def test_csr_roundtrip_and_signature():
-    pub, priv = fake_generate_keypair()
+    pub, priv = cached_keypair()
     csr = make_csr("alice", pub, priv)
     assert csr.startswith(b"-----BEGIN CERTIFICATE REQUEST-----")
     parsed = codec.parse_csr(csr)
     assert parsed["identity"] == "alice"
     assert parsed["rsa_pub"] == pub
-    assert fake_verify(pub, parsed["tbs"], parsed["signature"])
+    assert rsa_verify(pub, parsed["tbs"], parsed["signature"])
 
 
 def test_tampered_csr_body_fails_signature():
-    pub, priv = fake_generate_keypair()
+    pub, priv = cached_keypair()
     parsed = codec.parse_csr(make_csr("alice", pub, priv))
-    assert not fake_verify(pub, parsed["tbs"] + b"x", parsed["signature"])
+    assert not rsa_verify(pub, parsed["tbs"] + b"x", parsed["signature"])
 
 
 def test_certificate_roundtrip():
-    ca_pub, ca_priv = fake_generate_keypair()
-    pub, _ = fake_generate_keypair()
+    ca_pub, ca_priv = cached_keypair()
+    pub, _ = cached_keypair()
     start = _now()
     tbs = codec.build_tbs_certificate("alice", "Project Root CA", 42, start, start + timedelta(seconds=300), pub)
-    cert = codec.assemble_certificate(tbs, fake_sign(ca_priv, tbs))
+    cert = codec.assemble_certificate(tbs, rsa_sign(ca_priv, tbs))
     assert cert.startswith(b"-----BEGIN CERTIFICATE-----")
 
     parsed = codec.parse_certificate(cert)
@@ -44,11 +44,11 @@ def test_certificate_roundtrip():
     assert parsed["not_before"] == start.replace(microsecond=0)
     assert parsed["not_after"] == (start + timedelta(seconds=300)).replace(microsecond=0)
     assert parsed["tbs"] == tbs
-    assert fake_verify(ca_pub, parsed["tbs"], parsed["signature"])
+    assert rsa_verify(ca_pub, parsed["tbs"], parsed["signature"])
 
 
 def test_naive_datetime_rejected():
-    pub, _ = fake_generate_keypair()
+    pub, _ = cached_keypair()
     with pytest.raises(ValueError):
         codec.build_tbs_certificate("a", "ca", 1, datetime(2030, 1, 1), datetime(2030, 1, 2), pub)
 
@@ -62,6 +62,6 @@ def test_garbage_is_valueerror(junk):
 
 
 def test_wrong_pem_label_is_valueerror():
-    pub, priv = fake_generate_keypair()
+    pub, priv = cached_keypair()
     with pytest.raises(ValueError):
         codec.parse_certificate(make_csr("alice", pub, priv))

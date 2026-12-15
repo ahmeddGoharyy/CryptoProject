@@ -14,6 +14,6 @@ except ModuleNotFoundError as exc:
 
 if __name__ == "__main__":
     settings = load_settings()
-    print(f"SecureChat app server running: http://localhost:{settings['port']}/  (Ctrl+C to stop)\n"
+    print(f"SecureChat app server running: http://127.0.0.1:{settings['port']}/  (Ctrl+C to stop)\n"
           f"CA on :{settings['ca_port']}, users from :{settings['first_user_port']}. Logs in data/logs/", flush=True)
     uvicorn.run(create_app(), host="127.0.0.1", port=settings["port"], log_level="warning")

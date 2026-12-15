@@ -4,7 +4,7 @@ import json
 
 from ca.config import CAConfig
 from ca.core import load_or_create_ca
-from ca.tests.conftest import fake_verify
+from ca.tests.conftest import rsa_verify
 from common import x509_codec
 
 
@@ -25,7 +25,7 @@ def test_root_cert_is_self_signed_and_valid(tmp_path):
     root = x509_codec.parse_certificate(ca.root_cert)
     assert root["subject"] == root["issuer"] == "Project Root CA"
     assert root["rsa_pub"] == ca.pub
-    assert fake_verify(ca.pub, root["tbs"], root["signature"])
+    assert rsa_verify(ca.pub, root["tbs"], root["signature"])
     assert root["not_before"] < root["not_after"]
 
 
@@ -49,7 +49,7 @@ def test_legacy_key_can_rebuild_root_certificate(tmp_path):
     assert second.priv == (n, d)
     root = x509_codec.parse_certificate(second.root_cert)
     assert root["rsa_pub"] == first.pub
-    assert fake_verify(first.pub, root["tbs"], root["signature"])
+    assert rsa_verify(first.pub, root["tbs"], root["signature"])
 
 
 def test_deleted_root_cert_is_rebuilt_from_same_key(tmp_path):

@@ -5,7 +5,6 @@ Each child's stdout/stderr goes to data/logs/<key>.log.
 
 import subprocess
 import sys
-import threading
 from pathlib import Path
 
 
@@ -14,23 +13,20 @@ class ProcessManager:
         self.root = root
         self.log_dir = log_dir
         self._procs = {}  # key -> subprocess.Popen
-        self._lock = threading.Lock()
 
     def start(self, key, module, *args):
-        with self._lock:
-            proc = self._procs.get(key)
-            if proc and proc.poll() is None:
-                return
-            self.log_dir.mkdir(parents=True, exist_ok=True)
-            with open(self.log_dir / f"{key}.log", "ab") as log:
-                self._procs[key] = subprocess.Popen(
-                    [sys.executable, "-m", module, *args],
-                    cwd=self.root, stdout=log, stderr=subprocess.STDOUT,
-                )
+        proc = self._procs.get(key)
+        if proc and proc.poll() is None:
+            return
+        self.log_dir.mkdir(parents=True, exist_ok=True)
+        with open(self.log_dir / f"{key}.log", "ab") as log:
+            self._procs[key] = subprocess.Popen(
+                [sys.executable, "-m", module, *args],
+                cwd=self.root, stdout=log, stderr=subprocess.STDOUT,
+            )
 
     def stop(self, key):
-        with self._lock:
-            proc = self._procs.pop(key, None)
+        proc = self._procs.pop(key, None)
         if proc and proc.poll() is None:
             proc.terminate()
             try:
@@ -44,8 +40,7 @@ class ProcessManager:
 
     def state(self, key):
         """'running', 'stopped', or 'exited (<code>)' for a child that died on its own."""
-        with self._lock:
-            proc = self._procs.get(key)
+        proc = self._procs.get(key)
         if proc is None:
             return "stopped"
         code = proc.poll()
