@@ -226,10 +226,10 @@ ProjectDesc does not define these, so they are fixed here. Change them only afte
 build_csr(identity, rsa_pub, rsa_priv) -> bytes     # M5 writes this: signs the CSR body with rsa_sign
 parse_csr(csr_pem) -> {"identity": str, "rsa_pub": (n, e),
                        "tbs": bytes, "signature": bytes}   # M4 checks signature over tbs
-build_tbs_certificate(subject, issuer, serial, not_before, not_after, rsa_pub) -> bytes  # DER
+build_tbs_certificate(subject, issuer, serial, not_before, not_after, rsa_pub, is_ca=False) -> bytes  # DER
 assemble_certificate(tbs, signature) -> bytes        # PEM, signature = rsa_sign(ca_priv, tbs)
 parse_certificate(cert_pem) -> {"subject": str, "issuer": str, "serial": int,
-                                "not_before": datetime, "not_after": datetime,
+                                "not_before": datetime, "not_after": datetime, "is_ca": bool,
                                 "rsa_pub": (n, e), "tbs": bytes, "signature": bytes}
 ```
 
