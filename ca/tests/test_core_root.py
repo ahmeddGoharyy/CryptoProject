@@ -62,10 +62,10 @@ def test_deleted_root_cert_is_rebuilt_from_same_key(tmp_path):
 
 def test_only_root_is_marked_as_ca(tmp_path):
     from ca.core import load_or_create_ca as load
-    from ca.tests.conftest import fake_generate_keypair, make_csr
+    from ca.tests.conftest import cached_keypair, make_csr
 
     ca = make_ca(tmp_path)
     assert x509_codec.parse_certificate(ca.root_cert)["is_ca"] is True
-    pub, priv = fake_generate_keypair()
+    pub, priv = cached_keypair()
     leaf = ca.issue_certificate(make_csr("alice", pub, priv), "t")
     assert x509_codec.parse_certificate(leaf)["is_ca"] is False
