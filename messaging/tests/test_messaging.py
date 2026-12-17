@@ -290,3 +290,27 @@ def test_page_polling_returns_only_new_events(pair):
     assert update["sessions"] == {"bob": {"kex": "DH", "mode": "CBC"}}
     again = alice.http.get(f"/ui/state?since={update['last_id']}").json()
     assert again["events"] == []
+
+
+def test_handshake_step_shows_shared_session_keys(pair):
+    from common import steps
+
+    alice, bob, _ = pair
+    steps.subscribe(alice.hub.step)
+    steps.subscribe(bob.hub.step)
+    try:
+        r = alice.http.post("/ui/handshake", json={"peer": "bob", "kex": "DH", "mode": "CBC"})
+        assert r.status_code == 200, r.text
+        s = alice.node.sessions.get("bob")
+        for inst, peer in ((alice, "bob"), (bob, "alice")):
+            established = [
+                step for step in inst.hub.snapshot()["steps"]
+                if step["category"] == "HANDSHAKE" and f"Secure session with {peer} established" in step["title"]
+            ]
+            assert established, f"missing established step on {inst.name}"
+            detail = established[-1]["detail"]
+            assert s.aes_key.hex() in detail
+            assert s.hmac_key.hex() in detail
+    finally:
+        steps.unsubscribe(alice.hub.step)
+        steps.unsubscribe(bob.hub.step)

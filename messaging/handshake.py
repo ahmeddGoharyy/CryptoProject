@@ -62,8 +62,13 @@ def key_check(aes_key: bytes, hmac_key: bytes) -> str:
 
 
 def _established(peer, kex, mode, aes_key, hmac_key, initiator) -> Session:
-    emit("HANDSHAKE", f"Secure session with {peer} established",
-         f"{KEX_NAMES[kex]}, AES-128-{mode} + HMAC-SHA256; key check value {key_check(aes_key, hmac_key)}")
+    emit(
+        "HANDSHAKE",
+        f"Secure session with {peer} established",
+        f"{KEX_NAMES[kex]}, AES-128-{mode} + HMAC-SHA256; "
+        f"key check value {key_check(aes_key, hmac_key)}; "
+        f"AES key = {aes_key.hex()}; HMAC key = {hmac_key.hex()}",
+    )
     return Session(peer=peer, kex=kex, mode=mode, aes_key=aes_key, hmac_key=hmac_key, initiator=initiator)
 
 
