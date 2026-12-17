@@ -59,8 +59,9 @@ class CertificateAuthority:
     """
 
     def __init__(self, data_dir=DEFAULT_DATA_DIR, config: CAConfig = None, clock=_utcnow, config_path=None):
-        """`config_path`: config file that is re-read on every /enroll and /renew, because the app
-        server adds enrollment tokens to config/ca.json while the CA is running. With an explicit
+        """`config_path`: config file that is re-read on every /enroll and /renew, together with
+        enrollment_tokens.json next to it, because the app server adds tokens there while the CA
+        is running. With an explicit
         `config` object and no path (tests), the settings stay fixed."""
         self.data_dir = Path(data_dir)
         if config is None:

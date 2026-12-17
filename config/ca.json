@@ -1,8 +1,4 @@
 {
   "port": 5001,
-  "cert_validity_seconds": 300,
-  "enrollment_tokens": {
-    "gohary": "yEFUXA1wYP-U4W0sJfe8fQ",
-    "ahmed": "sCBKx0lOSlNQ_GucdJW5fg"
-  }
+  "cert_validity_seconds": 300
 }

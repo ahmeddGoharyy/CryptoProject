@@ -10,7 +10,7 @@ class CertRequest(BaseModel):
     """Body of POST /enroll and POST /renew."""
 
     csr: str    # PEM-encoded certificate signing request
-    token: str  # enrollment token from config/ca.json
+    token: str  # enrollment token from config/enrollment_tokens.json
 
 
 class CertificateResponse(BaseModel):

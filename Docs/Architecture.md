@@ -43,17 +43,19 @@ Each user instance is **both a server**, which receives handshakes and messages,
 1. Checks the name.
 2. Picks the next free port, starting at 5002.
 3. Writes `config/<name>.json` with the identity, port, CA URL, directory URL and enrollment token.
-4. Adds the token to `config/ca.json` under `enrollment_tokens`.
+4. Adds the token to `config/enrollment_tokens.json`, which the CA reads. The file is not committed, because every machine has its own users. The app server rebuilds it from the users' configs at each start.
 5. Registers the user in `config/users.json`.
 6. Starts `python -m messaging.main --id <name>`.
 
 Running instances poll `GET :5000/api/users` every few seconds, so a new user appears in every peer list without a restart. **Removing a user** stops its process, revokes its token and deletes its config. Its keys in `data/<name>/` are kept.
 
+**Reset everything** returns the machine to the state of a fresh clone. It stops the CA and all users, deletes everything in `data/`, all `config/<name>.json` files, `config/users.json`, `config/enrollment_tokens.json` and `config/root_ca.crt`, then starts a CA with a new key. It affects only the local machine. Use it when local keys, certificates and users no longer match.
+
 **Root certificate:** after the CA's first run, the app server copies `data/ca/root_ca.crt` to `config/root_ca.crt`. This is a local file copy that stands in for the manual "trusted initial configuration" step. The certificate is never downloaded over the network.
 
 **What the CA must support (Member 4):**
 - Accept `--port` (the app server passes `--port 5001`), or read `port` from `config/ca.json`.
-- Re-read `config/ca.json` on every `/enroll` and `/renew`, because tokens are added while the CA is running.
+- Re-read `config/ca.json` and `config/enrollment_tokens.json` on every `/enroll` and `/renew`, because tokens are added while the CA is running.
 - Serve `GET /health`, which the control panel uses for its status light.
 
 
@@ -162,7 +164,8 @@ CryptoProject/
 ├── tests/                     # ALL: end-to-end test (CA + two instances)
 ├── config/                    # trusted initial configuration
 │   ├── launcher.json          # committed: app server port 5000, CA port 5001, first user port 5002
-│   ├── ca.json                # committed: CA port, cert validity; enrollment_tokens filled in by the launcher
+│   ├── ca.json                # committed: CA port, cert validity
+│   ├── enrollment_tokens.json # generated: {name: token}, written by the launcher, read by the CA (not committed)
 │   ├── users.json             # generated: registered users [{name, port}] (not committed)
 │   ├── <name>.json            # generated per user: identity, port, CA URL, directory URL, token (not committed)
 │   └── root_ca.crt            # copied from data/ca/ by the launcher after the CA's first run (not committed)
@@ -257,6 +260,7 @@ All three servers are FastAPI apps run with Uvicorn. Request and response bodies
 | DELETE | `/api/users/{name}` | — | `200`: stopped, token revoked, config deleted | 404 |
 | POST | `/api/users/{name}/start`, `/stop` | — | `200` | 404 |
 | POST | `/api/ca/start`, `/api/ca/stop` | — | `200` | — |
+| POST | `/api/reset` | `{confirm: "reset"}` | `200`: everything stopped and deleted, new CA started | 400 missing confirm · 409 a service was started outside the panel |
 
 ### CA server (`localhost:5001`): Member 4
 

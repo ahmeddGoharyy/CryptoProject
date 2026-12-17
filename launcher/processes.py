@@ -37,6 +37,7 @@ class ProcessManager:
                 proc.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 proc.kill()
+                proc.wait()
 
     def stop_all(self):
         for key in list(self._procs):

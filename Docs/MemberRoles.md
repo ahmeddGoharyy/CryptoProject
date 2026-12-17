@@ -36,7 +36,7 @@ GET /certificate/<identity> returns the certificate for that identity.
 Checks before signing: the CSR's own signature, and whether the requester is allowed to claim that identity (for example, with a pre-shared enrollment token).
 Signing: issue an X.509 certificate with a validity period, signed with Member 1's RSA.
 Storage and errors: keep a store of issued certificates, and send proper error codes for rejected, missing or malformed requests.
-Runs on port 5001 and is started by the app server (python -m ca.server --port 5001). Re-read config/ca.json on every /enroll and /renew, because the app server adds a user's enrollment token while the CA is running. Serve GET /health for the control panel.
+Runs on port 5001 and is started by the app server (python -m ca.server --port 5001). Re-read config/ca.json and config/enrollment_tokens.json on every /enroll and /renew, because the app server adds a user's enrollment token while the CA is running. Serve GET /health for the control panel.
 Explains: the PKI architecture and the CA side of the certificate lifecycle.
 
 

@@ -89,32 +89,47 @@ def test_rejected_request_signs_nothing(ca):
 
 
 def test_tokens_added_while_running_are_picked_up(tmp_path):
-    """The app server writes a new user's token into config/ca.json while the CA runs."""
+    """The app server writes a new user's token into enrollment_tokens.json while the CA runs."""
     import json
 
     cfg = tmp_path / "ca.json"
-    cfg.write_text(json.dumps({"cert_validity_seconds": 300, "enrollment_tokens": {"alice": "alice-tok"}}))
+    tokens = tmp_path / "enrollment_tokens.json"
+    cfg.write_text(json.dumps({"cert_validity_seconds": 300}))  # no token file yet: no users
     ca = load_or_create_ca(tmp_path / "data", config_path=cfg)
 
     csr, _ = csr_for("carol")
     with pytest.raises(Unauthorized):
         ca.issue_certificate(csr, "carol-tok")
 
-    cfg.write_text(json.dumps({"cert_validity_seconds": 300, "enrollment_tokens": {"alice": "alice-tok", "carol": "carol-tok"}}))
+    tokens.write_text(json.dumps({"alice": "alice-tok", "carol": "carol-tok"}))
     assert x509_codec.parse_certificate(ca.issue_certificate(csr, "carol-tok"))["subject"] == "carol"
 
-    cfg.write_text(json.dumps({"cert_validity_seconds": 300, "enrollment_tokens": {"alice": "alice-tok"}}))
+    tokens.write_text(json.dumps({"alice": "alice-tok"}))
     other, _ = csr_for("carol")
     with pytest.raises(Unauthorized):  # revoked token no longer works
         ca.issue_certificate(other, "carol-tok")
 
 
-def test_unreadable_config_keeps_previous_settings(tmp_path):
+@pytest.mark.parametrize("broken", ["ca.json", "enrollment_tokens.json"])
+def test_unreadable_config_keeps_previous_settings(tmp_path, broken):
+    import json
+
+    cfg = tmp_path / "ca.json"
+    cfg.write_text("{}")
+    (tmp_path / "enrollment_tokens.json").write_text(json.dumps({"alice": "alice-tok"}))
+    ca = load_or_create_ca(tmp_path / "data", config_path=cfg)
+    (tmp_path / broken).write_text("{ not json")
+    csr, _ = csr_for("alice")
+    assert ca.issue_certificate(csr, "alice-tok")
+
+
+def test_tokens_in_the_committed_config_are_ignored(tmp_path):
+    """ca.json is shared through git, so tokens in it would belong to someone else's machine."""
     import json
 
     cfg = tmp_path / "ca.json"
     cfg.write_text(json.dumps({"enrollment_tokens": {"alice": "alice-tok"}}))
     ca = load_or_create_ca(tmp_path / "data", config_path=cfg)
-    cfg.write_text("{ not json")
     csr, _ = csr_for("alice")
-    assert ca.issue_certificate(csr, "alice-tok")
+    with pytest.raises(Unauthorized):
+        ca.issue_certificate(csr, "alice-tok")

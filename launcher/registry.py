@@ -1,9 +1,10 @@
 """Member 6: user registry for the app server.
 
 Adding a user writes three things:
-    config/users.json      registry: [{"name", "port"}]   (the directory instances read)
-    config/<name>.json     the instance's own settings, including its enrollment token
-    config/ca.json         the token under "enrollment_tokens", which the CA re-reads on each /enroll
+    config/users.json              registry: [{"name", "port"}]   (the directory instances read)
+    config/<name>.json             the instance's own settings, including its enrollment token
+    config/enrollment_tokens.json  {name: token}, which the CA re-reads on each /enroll
+None of them is committed: every machine has its own users. config/ca.json is never written here.
 """
 
 import json
@@ -20,11 +21,12 @@ DATA_DIR = ROOT / "data"
 LAUNCHER_FILE = CONFIG_DIR / "launcher.json"
 USERS_FILE = CONFIG_DIR / "users.json"
 CA_FILE = CONFIG_DIR / "ca.json"
+TOKENS_FILE = CONFIG_DIR / "enrollment_tokens.json"
 ROOT_CERT_SOURCE = DATA_DIR / "ca" / "root_ca.crt"
 ROOT_CERT_TRUSTED = CONFIG_DIR / "root_ca.crt"
 
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{1,19}$")
-RESERVED_NAMES = {"ca", "launcher", "admin", "users", "root"}
+RESERVED_NAMES = {"ca", "launcher", "admin", "users", "root", "enrollment_tokens"}
 
 _lock = threading.Lock()
 
@@ -56,7 +58,7 @@ def list_users():
         return _read(USERS_FILE, [])
 
 
-def _port_free(port):
+def port_free(port):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         return s.connect_ex(("127.0.0.1", port)) != 0
 
@@ -64,7 +66,7 @@ def _port_free(port):
 def _next_port(settings, users):
     taken = {settings["port"], settings["ca_port"]} | {u["port"] for u in users}
     port = settings["first_user_port"]
-    while port in taken or not _port_free(port):
+    while port in taken or not port_free(port):
         port += 1
     return port
 
@@ -92,9 +94,7 @@ def add_user(name):
             "enrollment_token": token,
             "root_ca_cert": "config/root_ca.crt",
         })
-        ca = _read(CA_FILE, {})
-        ca.setdefault("enrollment_tokens", {})[name] = token
-        _write(CA_FILE, ca)
+        _write(TOKENS_FILE, {**_read(TOKENS_FILE, {}), name: token})
         _write(USERS_FILE, users + [user])
     return user
 
@@ -106,10 +106,46 @@ def remove_user(name):
         if not any(u["name"] == name for u in users):
             raise RegistryError(f"No user named '{name}'.")
         _write(USERS_FILE, [u for u in users if u["name"] != name])
-        ca = _read(CA_FILE, {})
-        ca.get("enrollment_tokens", {}).pop(name, None)
-        _write(CA_FILE, ca)
+        tokens = _read(TOKENS_FILE, {})
+        tokens.pop(name, None)
+        _write(TOKENS_FILE, tokens)
         (CONFIG_DIR / f"{name}.json").unlink(missing_ok=True)
+
+
+def rebuild_tokens():
+    """Write enrollment_tokens.json from the registered users' own configs.
+
+    Called at startup, so the CA always knows exactly the users of this machine. It also covers
+    users created when the tokens were still kept in config/ca.json.
+    """
+    with _lock:
+        tokens = {}
+        for user in _read(USERS_FILE, []):
+            token = _read(CONFIG_DIR / f"{user['name']}.json", {}).get("enrollment_token")
+            if token:
+                tokens[user["name"]] = token
+        _write(TOKENS_FILE, tokens)
+
+
+def reset():
+    """Delete everything generated at runtime, leaving only what a fresh clone has.
+
+    Removes data/ (all keys, certificates, logs), every per-user config, users.json, the
+    enrollment tokens and the trusted root copy. The committed config/launcher.json and
+    config/ca.json are kept. Stop the CA and all instances before calling this.
+    """
+    with _lock:
+        for path in DATA_DIR.iterdir() if DATA_DIR.exists() else ():
+            if path.name == ".gitkeep":
+                continue
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+        for path in CONFIG_DIR.glob("*.json"):
+            if path not in (LAUNCHER_FILE, CA_FILE):
+                path.unlink()
+        ROOT_CERT_TRUSTED.unlink(missing_ok=True)
 
 
 def sync_root_cert():
@@ -117,9 +153,10 @@ def sync_root_cert():
 
     Returns True when the trusted copy is present.
     """
-    if not ROOT_CERT_SOURCE.exists():
-        return ROOT_CERT_TRUSTED.exists()
-    data = ROOT_CERT_SOURCE.read_bytes()
-    if not ROOT_CERT_TRUSTED.exists() or ROOT_CERT_TRUSTED.read_bytes() != data:
-        shutil.copyfile(ROOT_CERT_SOURCE, ROOT_CERT_TRUSTED)
-    return True
+    with _lock:  # so a reset never races with a copy of the old root
+        if not ROOT_CERT_SOURCE.exists():
+            return ROOT_CERT_TRUSTED.exists()
+        data = ROOT_CERT_SOURCE.read_bytes()
+        if not ROOT_CERT_TRUSTED.exists() or ROOT_CERT_TRUSTED.read_bytes() != data:
+            shutil.copyfile(ROOT_CERT_SOURCE, ROOT_CERT_TRUSTED)
+        return True
