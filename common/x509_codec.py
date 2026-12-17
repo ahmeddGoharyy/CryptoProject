@@ -15,8 +15,6 @@ from asn1crypto import keys as asn1_keys
 from asn1crypto import pem as asn1_pem
 from asn1crypto import x509 as asn1_x509
 
-from rsa_dh.rsa import rsa_sign
-
 _SIG_ALGORITHM = {"algorithm": "sha256_rsa", "parameters": None}
 
 
@@ -68,7 +66,7 @@ def _unarmor(label: str, data: bytes) -> bytes:
 
 
 def build_csr(identity: str, rsa_pub, rsa_priv) -> bytes:
-    """Member 5. Build a PEM CSR for `identity`, signed with our own rsa_sign.
+    """Member 5 implements this. Build a PEM CSR for `identity`, signed with our own rsa_sign.
 
     Contract (Docs/Architecture.md 4.1):
       * subject is CN=<identity>; the public key is the RSA key (n, e) in SubjectPublicKeyInfo;
@@ -77,6 +75,8 @@ def build_csr(identity: str, rsa_pub, rsa_priv) -> bytes:
         "CERTIFICATE REQUEST".
     The CA's parse_csr (below) reads exactly this shape.
     """
+    from rsa_dh.rsa import rsa_sign  # our own RSA; imported here so parsing never needs it
+
     info = asn1_csr.CertificationRequestInfo(
         {
             "version": "v1",
@@ -116,8 +116,23 @@ def parse_csr(csr_pem: bytes) -> dict:
 # ---------------------------------------------------------------- certificate
 
 
-def build_tbs_certificate(subject: str, issuer: str, serial: int, not_before, not_after, rsa_pub) -> bytes:
-    """DER bytes of the to-be-signed certificate body. The CA signs these exact bytes."""
+def build_tbs_certificate(
+    subject: str, issuer: str, serial: int, not_before, not_after, rsa_pub, is_ca: bool = False
+) -> bytes:
+    """DER bytes of the to-be-signed certificate body. The CA signs these exact bytes.
+
+    `is_ca=True` (the root certificate only) adds BasicConstraints CA:TRUE and the key-usage bits to
+    sign certificates, so standard tools such as OpenSSL accept it as a trust anchor. Other
+    certificates get CA:FALSE and digitalSignature.
+    """
+    if is_ca:
+        usage = asn1_x509.KeyUsage({"key_cert_sign", "crl_sign"})
+    else:
+        usage = asn1_x509.KeyUsage({"digital_signature"})
+    extensions = [
+        {"extn_id": "basic_constraints", "critical": True, "extn_value": asn1_x509.BasicConstraints({"ca": is_ca})},
+        {"extn_id": "key_usage", "critical": True, "extn_value": usage},
+    ]
     tbs = asn1_x509.TbsCertificate(
         {
             "version": "v3",
@@ -130,6 +145,7 @@ def build_tbs_certificate(subject: str, issuer: str, serial: int, not_before, no
             },
             "subject": asn1_x509.Name.build({"common_name": subject}),
             "subject_public_key_info": _public_key_info(rsa_pub),
+            "extensions": extensions,
         }
     )
     return tbs.dump()
@@ -157,6 +173,7 @@ def parse_certificate(cert_pem: bytes) -> dict:
             "subject": _common_name(tbs["subject"]),
             "issuer": _common_name(tbs["issuer"]),
             "serial": int(tbs["serial_number"].native),
+            "is_ca": bool(certificate.ca),
             "not_before": validity["not_before"].native,
             "not_after": validity["not_after"].native,
             "rsa_pub": _rsa_pub_from_info(tbs["subject_public_key_info"]),

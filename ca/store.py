@@ -25,9 +25,7 @@ def save_certificate(identity: str, cert_pem: bytes, base_dir=DEFAULT_ISSUED_DIR
     """Store (or overwrite) the latest certificate issued to `identity`."""
     path = _path_for(identity, base_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".crt.tmp")
-    tmp.write_bytes(cert_pem)
-    tmp.replace(path)  # atomic: a reader never sees a half-written file
+    path.write_bytes(cert_pem)
 
 
 def get_certificate(identity: str, base_dir=DEFAULT_ISSUED_DIR) -> bytes:
@@ -48,3 +46,21 @@ def has_certificate(identity: str, base_dir=DEFAULT_ISSUED_DIR) -> bool:
     except KeyError:
         return False
     return True
+
+
+def delete_certificate(identity: str, base_dir=DEFAULT_ISSUED_DIR) -> None:
+    """Remove the current certificate of `identity` (used when it is revoked)."""
+    _path_for(identity, base_dir).unlink(missing_ok=True)
+
+
+def list_certificates(base_dir=DEFAULT_ISSUED_DIR) -> dict:
+    """{identity: PEM} for every current certificate, sorted by identity."""
+    folder = Path(base_dir)
+    if not folder.is_dir():
+        return {}
+    out = {}
+    for path in sorted(folder.glob("*.crt")):
+        identity = path.stem
+        if is_valid_identity(identity):
+            out[identity] = path.read_bytes()
+    return out

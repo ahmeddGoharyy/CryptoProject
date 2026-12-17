@@ -1,46 +1,44 @@
 """Member 5: load instance settings from config/<identity>.json (port, CA URL, token, root cert path).
 
-The app server writes that file when the user is added. `activate(identity)` is called once at
-startup so that fetch_and_verify(peer_id) knows which instance it runs in (CA URL, trusted root).
+The app server (launcher/registry.py) writes this file when a user is added:
+    {"identity", "port", "ca_url", "directory_url", "enrollment_token", "root_ca_cert"}
+"root_ca_cert" is relative to the project root unless it is absolute. That file is the trusted
+initial configuration: a local copy of the CA's root certificate, never downloaded.
 """
 
 import json
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-CONFIG_DIR = PROJECT_ROOT / "config"
+ROOT = Path(__file__).resolve().parent.parent
+CONFIG_DIR = ROOT / "config"  # tests point this at a temporary folder
 
 REQUIRED_KEYS = ("identity", "port", "ca_url", "enrollment_token", "root_ca_cert")
+DEFAULT_RSA_BITS = 2048
 
-_active = None
+
+class ConfigError(Exception):
+    """The instance's config file is missing or incomplete."""
 
 
 def load_config(identity: str) -> dict:
-    """Read config/<identity>.json. `root_ca_cert` is resolved to an absolute Path.
-
-    Raises FileNotFoundError if the user was never added, ValueError if the file is incomplete.
-    """
-    path = CONFIG_DIR / f"{identity}.json"
-    with open(path, encoding="utf-8") as f:
-        raw = json.load(f)
-    missing = [k for k in REQUIRED_KEYS if k not in raw]
+    path = Path(CONFIG_DIR) / f"{identity}.json"
+    if not path.exists():
+        raise ConfigError(f"{path} not found. Add the user from the app server first.")
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise ConfigError(f"{path} is not valid JSON: {exc}") from None
+    missing = [key for key in REQUIRED_KEYS if key not in config]
     if missing:
-        raise ValueError(f"{path} is missing {', '.join(missing)}")
-    if raw["identity"] != identity:
-        raise ValueError(f"{path} belongs to {raw['identity']!r}, not {identity!r}")
-    root = Path(raw["root_ca_cert"])
-    return {**raw, "ca_url": raw["ca_url"].rstrip("/"),
-            "root_ca_cert": root if root.is_absolute() else PROJECT_ROOT / root}
+        raise ConfigError(f"{path} is missing {', '.join(missing)}")
+    if config["identity"] != identity:
+        raise ConfigError(f"{path} belongs to {config['identity']!r}, not {identity!r}")
 
-
-def activate(identity: str) -> dict:
-    """Load and remember this instance's config. Returns it."""
-    global _active
-    _active = load_config(identity)
-    return _active
-
-
-def active() -> dict:
-    if _active is None:
-        raise RuntimeError("pki.config.activate(identity) has not been called")
-    return _active
+    root_cert = Path(config["root_ca_cert"])
+    config["root_ca_cert"] = root_cert if root_cert.is_absolute() else ROOT / root_cert
+    for key in ("ca_url", "directory_url"):
+        if config.get(key):
+            # Configs written before the switch to 127.0.0.1 still say "localhost"; see launcher/registry.py.
+            config[key] = config[key].rstrip("/").replace("://localhost:", "://127.0.0.1:")
+    config.setdefault("rsa_bits", DEFAULT_RSA_BITS)
+    return config

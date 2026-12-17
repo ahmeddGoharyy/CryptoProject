@@ -58,33 +58,64 @@ function toast(title, message, error = false) {
   setTimeout(() => node.remove(), 6000);
 }
 
-// ---------------------------------------------------------------- live connection
+// ---------------------------------------------------------------- polling the instance
 
-function connect() {
-  const es = new EventSource("/ui/events");
-  const on = (kind, handler) => es.addEventListener(kind, (e) => handler(JSON.parse(e.data)));
+// Every second the page asks GET /ui/state?since=<last event id>: it gets the current certificate,
+// peers and sessions, plus the steps, messages and errors that happened since the last poll.
+const POLL_MS = 1000;
+let lastId = 0;
+let needFull = true;  // first load, or after the instance restarted
 
-  es.onopen = () => setConnection(true);
-  es.onerror = () => setConnection(false);  // EventSource reconnects and gets a fresh snapshot
+async function poll() {
+  try {
+    const res = await fetch(needFull ? "/ui/state?full=1" : `/ui/state?since=${lastId}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const s = await res.json();
+    setConnection(true);
+    if (needFull) {
+      applySnapshot(s);
+      needFull = false;
+    } else if (s.last_id < lastId) {
+      needFull = true;  // the instance restarted: reload everything on the next poll
+      return;
+    } else {
+      for (const ev of s.events) {
+        if (ev.kind === "step") onStep(ev.data);
+        else if (ev.kind === "message") onMessage(ev.data);
+        else if (ev.kind === "error") toast(ev.data.title, ev.data.message, true);
+      }
+      applyLive(s);
+    }
+    lastId = s.last_id;
+  } catch {
+    setConnection(false);
+  } finally {
+    setTimeout(poll, POLL_MS);
+  }
+}
 
-  on("snapshot", applySnapshot);
-  on("step", onStep);
-  on("message", onMessage);
-  on("error", (e) => toast(e.title, e.message, true));
-  on("peers", (d) => { state.peers = d.peers; renderPeers(); renderSelection(); });
-  on("session", (d) => {
-    if (d.established) state.sessions[d.peer] = { kex: d.kex, mode: d.mode };
-    else delete state.sessions[d.peer];
-    if (d.peer === state.selected) syncChoice();  // e.g. the peer started the handshake
+function applyLive(s) {
+  if (JSON.stringify(s.cert) !== JSON.stringify(state.cert)) {
+    state.cert = s.cert;
+    renderCert();
+  }
+  const sel = state.selected;
+  const selectedBefore = JSON.stringify(state.sessions[sel] || null);
+  if (JSON.stringify(s.peers) !== JSON.stringify(state.peers) ||
+      JSON.stringify(s.sessions) !== JSON.stringify(state.sessions)) {
+    state.peers = s.peers;
+    state.sessions = s.sessions;
+    if (sel && !(sel in state.peers)) state.selected = null;
+    // e.g. the peer started the handshake: show its choice in the toggles
+    if (JSON.stringify(state.sessions[sel] || null) !== selectedBefore) syncChoice();
     renderPeers();
     renderSelection();
-  });
-  on("cert", (cert) => { state.cert = cert; renderCert(); });
+  }
 }
 
 function setConnection(up) {
   $("conn").className = up ? "conn on" : "conn off";
-  $("conn").lastElementChild.textContent = up ? "Connected" : "Reconnecting…";
+  $("conn").lastElementChild.textContent = up ? "Connected" : "Instance unreachable";
 }
 
 function applySnapshot(s) {
@@ -424,4 +455,4 @@ renderFilters();
 renderChat();
 renderSteps();
 setInterval(updateExpiry, 1000);
-connect();
+poll();

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from ca.config import CAConfig
 from ca.core import load_or_create_ca
 from ca.server import create_app
-from ca.tests.conftest import make_csr, fake_generate_keypair, fake_verify
+from ca.tests.conftest import make_csr, cached_keypair, rsa_verify
 from common import x509_codec
 
 TOKENS = {"alice": "alice-tok", "bob": "bob-tok"}
@@ -38,7 +38,7 @@ def client(ca):
 
 
 def csr_pem(identity):
-    pub, priv = fake_generate_keypair()
+    pub, priv = cached_keypair()
     return make_csr(identity, pub, priv).decode()
 
 
@@ -56,7 +56,7 @@ def test_enroll_201_returns_verifiable_certificate(client, ca):
     assert r.status_code == 201
     cert = x509_codec.parse_certificate(r.json()["certificate"].encode())
     assert cert["subject"] == "alice"
-    assert fake_verify(ca.pub, cert["tbs"], cert["signature"])
+    assert rsa_verify(ca.pub, cert["tbs"], cert["signature"])
 
 
 def test_enroll_bad_token_401(client):
@@ -118,5 +118,5 @@ def test_error_body_has_detail(client):
 def test_port_option():
     from ca.server import parse_args
 
-    assert parse_args(["--port", "5001"]).port == 5001
+    assert parse_args(["--port", "55551"]).port == 55551
     assert parse_args([]).port is None

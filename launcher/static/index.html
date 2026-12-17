@@ -68,16 +68,16 @@
             </defs>
             <rect x="220" y="10" width="200" height="54" rx="6" fill="#1F6F5F"/>
             <text x="320" y="33" text-anchor="middle" class="d-title light">App server</text>
-            <text x="320" y="51" text-anchor="middle" class="d-sub light" data-port="app">:5000</text>
+            <text x="320" y="51" text-anchor="middle" class="d-sub light" data-port="app">:55550</text>
 
             <rect x="40" y="150" width="180" height="54" rx="6" fill="#FFFFFF" stroke="#2FA084"/>
             <text x="130" y="173" text-anchor="middle" class="d-title">Certificate authority</text>
-            <text x="130" y="191" text-anchor="middle" class="d-sub" data-port="ca">:5001</text>
+            <text x="130" y="191" text-anchor="middle" class="d-sub" data-port="ca">:55551</text>
 
             <rect x="428" y="144" width="180" height="54" rx="6" fill="#FFFFFF" stroke="#D9DEDC"/>
             <rect x="420" y="150" width="180" height="54" rx="6" fill="#FFFFFF" stroke="#2FA084"/>
             <text x="510" y="173" text-anchor="middle" class="d-title">User instances</text>
-            <text x="510" y="191" text-anchor="middle" class="d-sub" data-port="users">:5002 and up</text>
+            <text x="510" y="191" text-anchor="middle" class="d-sub" data-port="users">:55552 and up</text>
 
             <path d="M270 64 L160 146" class="d-line" marker-end="url(#arrow)"/>
             <path d="M370 64 L480 146" class="d-line" marker-end="url(#arrow)"/>
@@ -102,9 +102,9 @@
         <table class="ports">
           <thead><tr><th>Port</th><th>Part</th><th>What it does</th></tr></thead>
           <tbody>
-            <tr><td data-port="app">:5000</td><td>App server</td><td>This page. Starts and stops the other processes and keeps the list of users that instances use to find each other.</td></tr>
-            <tr><td data-port="ca">:5001</td><td>Certificate authority</td><td>Signs a certificate for each user, binding the user's name to their public key, and hands out certificates on request.</td></tr>
-            <tr><td data-port="users">:5002+</td><td>User instance</td><td>One per user. Holds that user's private key, runs the chat page, and exchanges encrypted messages with other users.</td></tr>
+            <tr><td data-port="app">:55550</td><td>App server</td><td>This page. Starts and stops the other processes and keeps the list of users that instances use to find each other.</td></tr>
+            <tr><td data-port="ca">:55551</td><td>Certificate authority</td><td>Signs a certificate for each user, binding the user's name to their public key, and hands out certificates on request.</td></tr>
+            <tr><td data-port="users">:55552+</td><td>User instance</td><td>One per user. Holds that user's private key, runs the chat page, and exchanges encrypted messages with other users.</td></tr>
           </tbody>
         </table>
 

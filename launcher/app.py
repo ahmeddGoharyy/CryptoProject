@@ -1,11 +1,10 @@
-"""Member 6: app server (control panel) on :5000.
+"""Member 6: app server (control panel) on :55550.
 
-Starts the CA (:5001) and every registered user (:5002+) as child processes, shows their live
+Starts the CA (:55551) and every registered user (:55552+) as child processes, shows their live
 status with links to each GUI, and lets you add or remove users. It is also the user directory
 that instances poll (GET /api/users) to discover their peers.
 """
 
-import asyncio
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -22,7 +21,6 @@ from launcher import registry
 from launcher.processes import ProcessManager
 
 STATIC_DIR = Path(__file__).parent / "static"
-ROOT_CERT_SYNC_SECONDS = 2
 HEALTH_TIMEOUT = 0.7
 
 
@@ -51,20 +49,14 @@ def create_app():
             raise HTTPException(404, f"No user named '{name}'.")
         return user
 
-    async def keep_root_cert_synced():
-        while True:
-            registry.sync_root_cert()
-            await asyncio.sleep(ROOT_CERT_SYNC_SECONDS)
-
     @asynccontextmanager
     async def lifespan(app):
+        """Start the CA and every registered user with the app server; stop them all on exit."""
         registry.rebuild_tokens()
         start_ca()
         for user in registry.list_users():
             start_user(user["name"])
-        task = asyncio.create_task(keep_root_cert_synced())
         yield
-        task.cancel()
         procs.stop_all()
 
     app = FastAPI(title="SecureChat app server", lifespan=lifespan)
@@ -79,25 +71,29 @@ def create_app():
 
     @app.get("/api/users")
     def directory():
-        """Peer directory read by every instance."""
+        """Peer directory read by every instance (on each page refresh). Also copies the CA's root
+        certificate into config/ once it exists, so instances can verify certificates."""
+        registry.sync_root_cert()
         return {"users": [{"name": u["name"], "url": registry.base_url(u["port"])}
                           for u in registry.list_users()]}
 
     @app.get("/api/status")
-    async def status():
+    def status():
+        """Polled by the control panel every few seconds. Also copies the CA's root certificate into
+        config/ once the CA has created it (the local "trusted initial configuration" step)."""
+        registry.sync_root_cert()
         services = [{"key": "ca", "name": "Certificate Authority", "kind": "ca", "port": settings["ca_port"],
                      "health": "/health"}]
         services += [{"key": f"user-{u['name']}", "name": u["name"], "kind": "user", "port": u["port"],
                       "health": "/health"} for u in registry.list_users()]
 
-        async with httpx.AsyncClient(timeout=HEALTH_TIMEOUT) as client:
-            async def probe(svc):
-                try:
-                    return (await client.get(registry.base_url(svc["port"]) + svc["health"])).status_code == 200
-                except httpx.HTTPError:
-                    return False
+        def probe(svc):
+            try:
+                return httpx.get(registry.base_url(svc["port"]) + svc["health"], timeout=HEALTH_TIMEOUT).status_code == 200
+            except httpx.HTTPError:
+                return False
 
-            online = await asyncio.gather(*(probe(s) for s in services))
+        online = [probe(s) for s in services]
 
         result = []
         for svc, up in zip(services, online):

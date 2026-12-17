@@ -46,11 +46,13 @@ def _write(path, data):
 
 
 def load_settings():
-    return _read(LAUNCHER_FILE, {"port": 5000, "ca_port": 5001, "first_user_port": 5002})
+    return _read(LAUNCHER_FILE, {"port": 55550, "ca_port": 55551, "first_user_port": 55552})
 
 
 def base_url(port):
-    return f"http://localhost:{port}"
+    # 127.0.0.1, not "localhost": our servers listen on IPv4 only, and "localhost" may resolve to IPv6
+    # ::1 first and reach another program on the same port (on macOS, AirPlay Receiver uses 5000).
+    return f"http://127.0.0.1:{port}"
 
 
 def list_users():

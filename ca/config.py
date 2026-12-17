@@ -16,7 +16,7 @@ DEFAULT_DATA_DIR = PROJECT_ROOT / "data" / "ca"
 
 @dataclass(frozen=True)
 class CAConfig:
-    port: int = 5001
+    port: int = 55551
     cert_validity_seconds: int = 300
     enrollment_tokens: dict = field(default_factory=dict)  # identity -> token
     root_subject: str = "Project Root CA"

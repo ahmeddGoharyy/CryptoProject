@@ -1,54 +1,40 @@
-"""Member 5: HTTP calls to the CA, with failures mapped to the shared error classes.
+"""Member 5: HTTP calls to the CA (/enroll, /renew, /certificate/<id>). Bodies are JSON, PEM as text.
 
-Connection problems raise CAUnavailableError. Other non-2xx answers raise CARejected, which the
-callers turn into EnrollmentError or CertError depending on the situation.
+Every call returns (status_code, json_body). A CA that cannot be reached raises CAUnavailableError;
+mapping the status codes to errors is up to the caller, because it differs per situation.
 """
 
 import httpx
 
 from common.errors import CAUnavailableError
 
-TIMEOUT_SECONDS = 10
-
-
-class CARejected(Exception):
-    def __init__(self, status: int, detail: str):
-        super().__init__(f"{status}: {detail}")
-        self.status = status
-        self.detail = detail
-
-
-def _client() -> httpx.Client:
-    return httpx.Client(timeout=TIMEOUT_SECONDS)
-
-
-def _certificate_from(response) -> bytes:
-    if response.is_success:
-        try:
-            return response.json()["certificate"].encode("ascii")
-        except (ValueError, KeyError, AttributeError):
-            raise CARejected(response.status_code, "CA answer has no certificate") from None
-    try:
-        detail = response.json().get("detail", response.reason_phrase)
-    except ValueError:
-        detail = response.reason_phrase
-    raise CARejected(response.status_code, str(detail))
+TIMEOUT = 10.0
 
 
 def _call(method: str, url: str, **kwargs):
     try:
-        with _client() as client:
-            return client.request(method, url, **kwargs)
+        response = httpx.request(method, url, timeout=TIMEOUT, **kwargs)
     except httpx.HTTPError as exc:
-        raise CAUnavailableError(f"CA unreachable at {url}: {exc}") from None
+        raise CAUnavailableError(f"CA unreachable at {url}: {exc.__class__.__name__}") from None
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    return response.status_code, body if isinstance(body, dict) else {}
 
 
-def request_certificate(ca_url: str, path: str, csr_pem: bytes, token: str) -> bytes:
-    """POST /enroll or /renew. Returns the issued certificate PEM."""
-    response = _call("POST", f"{ca_url}{path}", json={"csr": csr_pem.decode("ascii"), "token": token})
-    return _certificate_from(response)
+def detail(body: dict) -> str:
+    value = body.get("detail", "")
+    return value if isinstance(value, str) else str(value)
 
 
-def fetch_certificate(ca_url: str, identity: str) -> bytes:
-    """GET /certificate/<identity>. Returns the certificate PEM."""
-    return _certificate_from(_call("GET", f"{ca_url}/certificate/{identity}"))
+def enroll(ca_url: str, csr_pem: bytes, token: str):
+    return _call("POST", f"{ca_url}/enroll", json={"csr": csr_pem.decode("ascii"), "token": token})
+
+
+def renew(ca_url: str, csr_pem: bytes, token: str):
+    return _call("POST", f"{ca_url}/renew", json={"csr": csr_pem.decode("ascii"), "token": token})
+
+
+def get_certificate(ca_url: str, identity: str):
+    return _call("GET", f"{ca_url}/certificate/{identity}")

@@ -6,7 +6,7 @@ import pytest
 
 from ca.config import CAConfig
 from ca.core import BadRequest, Conflict, Forbidden, Gone, NotFound, Unauthorized, load_or_create_ca
-from ca.tests.conftest import make_csr, fake_generate_keypair, fake_verify
+from ca.tests.conftest import make_csr, cached_keypair, rsa_verify
 from common import x509_codec
 
 TOKENS = {"alice": "alice-tok", "bob": "bob-tok"}
@@ -34,7 +34,7 @@ def ca(tmp_path, clock):
 
 
 def csr_for(identity):
-    pub, priv = fake_generate_keypair()
+    pub, priv = cached_keypair()
     return make_csr(identity, pub, priv), pub
 
 
@@ -45,7 +45,7 @@ def test_renew_after_expiry_issues_new_certificate(ca, clock):
     new = x509_codec.parse_certificate(ca.renew_certificate(csr, "alice-tok"))
     assert new["serial"] != old["serial"]
     assert new["not_before"] > old["not_after"]
-    assert fake_verify(ca.pub, new["tbs"], new["signature"])
+    assert rsa_verify(ca.pub, new["tbs"], new["signature"])
     assert x509_codec.parse_certificate(ca.get_certificate("alice"))["serial"] == new["serial"]
 
 
@@ -55,7 +55,7 @@ def test_renew_can_carry_a_new_public_key(ca, clock):
     clock.advance(301)
     pub2, priv2 = pub, None
     while pub2 == pub:
-        pub2, priv2 = fake_generate_keypair()
+        pub2, priv2 = cached_keypair()
     new = x509_codec.parse_certificate(ca.renew_certificate(make_csr("alice", pub2, priv2), "alice-tok"))
     assert new["rsa_pub"] == pub2
 
