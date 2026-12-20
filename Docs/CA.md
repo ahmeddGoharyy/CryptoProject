@@ -2,7 +2,7 @@
 
 The CA is the trusted third party of the PKI. It signs a certificate that binds an identity (for example `alice`) to that instance's RSA public key. Instances trust it because its root certificate is copied to them as a local file (the app server does it), not downloaded over the network.
 
-Code: `ca/` (`server.py`, `core.py`, `store.py`, `config.py`, `schemas.py`) plus `common/x509_codec.py`, shared with Member 5.
+Code: `ca/` (`server.py`, `core.py`, `store.py`, `config.py`, `schemas.py`, `static/` for the admin page) plus `common/x509_codec.py`, shared with Member 5.
 
 ## Running it
 
@@ -46,11 +46,15 @@ CSRs and certificates are sent as PEM text in JSON.
 | Route | Body | Success | Errors |
 |---|---|---|---|
 | `POST /enroll` | `{csr, token}` | `201 {certificate}` | 400 bad CSR or bad CSR signature · 401 unknown token · 403 token does not allow this identity · 409 already enrolled |
-| `POST /renew` | `{csr, token}` | `200 {certificate}` | 400 · 401 · 403 · 404 never enrolled · 409 certificate has not expired yet |
-| `GET /certificate/{identity}` | none | `200 {certificate}` | 404 unknown · 410 expired |
+| `POST /renew` | `{csr, token}` | `200 {certificate}` | 400 · 401 · 403 (also `key_revoked`) · 404 never enrolled · 409 certificate has not expired yet |
+| `GET /certificate/{identity}` | none | `200 {certificate}` | 404 unknown · 410 expired or revoked (the body has `reason`: `expired` or `revoked`) |
 | `GET /health` | none | `200 {status: "ok"}` | none |
 
 Malformed JSON or missing fields answer **400** (not FastAPI's default 422).
+
+The CA handles one enroll, renew, revoke or admin-renew request at a time (a lock in `ca/core.py`), so the same name can never be enrolled twice by two simultaneous requests.
+
+Limits to know: the admin page and `/admin/api/*` have no login (the CA listens on `127.0.0.1` only), and the enrollment tokens are stored in plain text.
 
 ## What the CA checks before signing
 
