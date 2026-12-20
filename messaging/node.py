@@ -1,5 +1,8 @@
 # One running instance: ties the PKI, handshake and message code to the GUI and the HTTP API.
 
+import threading
+import time
+
 import httpx
 
 from common.errors import (CAUnavailableError, CertError, EnrollmentError, HandshakeError,
@@ -7,9 +10,13 @@ from common.errors import (CAUnavailableError, CertError, EnrollmentError, Hands
 from common.steps import emit
 from messaging import client, handshake, messages
 from messaging.session import NoSessionError, SessionTable
-from pki import enrollment, storage
+from pki import ca_client, enrollment, storage
 from pki.config import ConfigError, load_config
 from pki.verify import fetch_and_verify, load_root
+
+
+# How often (seconds) an instance asks the CA whether its own certificate was revoked.
+REVOCATION_CHECK_SECONDS = 5
 
 
 class Node:
@@ -20,6 +27,10 @@ class Node:
         self.directory_url = directory_url
         self.sessions = sessions or SessionTable()
         self.last_cert_error = None
+        # Only one certificate action at a time. The Renew button, the handshake and the page's
+        # background check all use our key and certificate files; two at once would enroll twice.
+        self._cert_lock = threading.RLock()
+        self._last_revocation_check = 0.0
 
 
     def _private_key(self):
@@ -39,6 +50,10 @@ class Node:
 
     def check_certificate(self) -> dict:
         """Make sure we have a valid certificate; enroll or renew if not."""
+        with self._cert_lock:
+            return self._check_certificate()
+
+    def _check_certificate(self) -> dict:
         keys = storage.load_keypair(self.identity)
         if keys is not None:
             root = load_root(load_config(self.identity)["root_ca_cert"])
@@ -55,8 +70,33 @@ class Node:
 
     def renew(self) -> None:
         """The GUI's Renew button."""
-        cert = enrollment.renew_now(self.identity)
-        self._show_cert("VALID", cert)
+        with self._cert_lock:
+            cert = enrollment.renew_now(self.identity)
+            self._show_cert("VALID", cert)
+
+    def _check_revocation(self) -> None:
+        """Ask the CA (at most every few seconds) whether our certificate was revoked.
+
+        The local check cannot know, because it only looks at our own files. If the CA says it was
+        revoked, drop our sessions, show "Revoked", and enroll again: the CA refuses the revoked
+        key, so enrollment makes a new key pair first. A CA that is down is ignored here.
+        """
+        now = time.monotonic()
+        if now - self._last_revocation_check < REVOCATION_CHECK_SECONDS:
+            return
+        self._last_revocation_check = now
+        try:
+            code, body = ca_client.get_certificate(load_config(self.identity)["ca_url"], self.identity)
+        except CAUnavailableError:
+            return
+        if code != 410 or body.get("reason") != "revoked":
+            return
+        emit("CERT", "The CA revoked our certificate", ca_client.detail(body))
+        self._show_cert("REVOKED")
+        for peer in self.sessions.peers():
+            self._forget(peer)
+        storage.delete_certificate(self.identity)
+        self._show_cert("VALID", enrollment.ensure_certificate(self.identity))
 
     def refresh(self) -> None:
         """Called on every GUI poll: update the peer list from the launcher and keep our certificate valid."""
@@ -66,8 +106,12 @@ class Node:
                 self.hub.set_peers({u["name"]: u["url"] for u in users})
             except (httpx.HTTPError, KeyError, ValueError):
                 pass
+        # A button or handshake is already working on the certificate: skip this round.
+        if not self._cert_lock.acquire(blocking=False):
+            return
         try:
-            self.check_certificate()
+            self._check_certificate()
+            self._check_revocation()
             self.last_cert_error = None
         except (CAUnavailableError, EnrollmentError, CertError, ConfigError, ValueError) as exc:
             message = str(exc) or type(exc).__name__
@@ -75,6 +119,8 @@ class Node:
             if message != self.last_cert_error:
                 self.last_cert_error = message
                 self.hub.error("Certificate problem", message)
+        finally:
+            self._cert_lock.release()
 
 
     def verify_peer(self, peer: str):

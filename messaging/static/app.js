@@ -8,6 +8,7 @@ const CERT_STATES = {
   VALID: ["Valid", "ok"],
   PENDING: ["Pending", "warn"],
   EXPIRED: ["Expired", "bad"],
+  REVOKED: ["Revoked", "bad"],
   NONE: ["No certificate", "bad"],
 };
 const FILTER_LABELS = {
