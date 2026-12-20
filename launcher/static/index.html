@@ -22,6 +22,37 @@
   </header>
 
   <div class="shell">
+    <figure class="diagram">
+      <svg viewBox="0 0 640 230" role="img" aria-labelledby="diagram-title">
+        <title id="diagram-title">The app server starts the CA and the user instances; users enroll with the CA and message each other directly.</title>
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0L10 5L0 10z" fill="#6E7F7A"/>
+          </marker>
+        </defs>
+        <rect x="220" y="10" width="200" height="54" rx="6" fill="#1F6F5F"/>
+        <text x="320" y="33" text-anchor="middle" class="d-title light">App server</text>
+        <text x="320" y="51" text-anchor="middle" class="d-sub light" data-port="app">:55550</text>
+
+        <rect x="40" y="150" width="180" height="54" rx="6" fill="#FFFFFF" stroke="#2FA084"/>
+        <text x="130" y="173" text-anchor="middle" class="d-title">Certificate authority</text>
+        <text x="130" y="191" text-anchor="middle" class="d-sub" data-port="ca">:55551</text>
+
+        <rect x="428" y="144" width="180" height="54" rx="6" fill="#FFFFFF" stroke="#D9DEDC"/>
+        <rect x="420" y="150" width="180" height="54" rx="6" fill="#FFFFFF" stroke="#2FA084"/>
+        <text x="510" y="173" text-anchor="middle" class="d-title">User instances</text>
+        <text x="510" y="191" text-anchor="middle" class="d-sub" data-port="users">:55552 and up</text>
+
+        <path d="M270 64 L160 146" class="d-line" marker-end="url(#arrow)"/>
+        <path d="M370 64 L480 146" class="d-line" marker-end="url(#arrow)"/>
+        <text x="190" y="100" text-anchor="end" class="d-label">starts</text>
+        <text x="450" y="100" class="d-label">starts, lists peers</text>
+
+        <path d="M416 177 L224 177" class="d-line" marker-end="url(#arrow)"/>
+        <text x="320" y="170" text-anchor="middle" class="d-label">enroll, fetch certificates</text>
+        <text x="510" y="222" text-anchor="middle" class="d-label">signed key exchange, encrypted messages</text>
+      </svg>
+    </figure>
     <aside class="sidebar">
       <section class="panel">
         <h2>Certificate authority</h2>

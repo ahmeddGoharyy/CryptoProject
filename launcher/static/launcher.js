@@ -133,6 +133,16 @@ function renderUsers(users) {
   }
 }
 
+// Put the real port numbers into the diagram.
+function fillPorts(s) {
+  const first = s.first_user_port ?? s.ca.port + 1;
+  const text = { app: `:${s.port}`, ca: `:${s.ca.port}`, users: `:${first}+` };
+  for (const node of document.querySelectorAll("[data-port]")) {
+    const key = node.dataset.port;
+    node.textContent = key === "users" && node.tagName === "text" ? `:${first} and up` : text[key];
+  }
+}
+
 let polling = false;
 let lastStatus = "";
 // One poll. The page is redrawn only when the status changed, so buttons keep their hover state.
@@ -148,6 +158,7 @@ async function refresh() {
       lastStatus = key;
       renderCA(s.ca, s.root_cert_trusted);
       renderUsers(s.users);
+      fillPorts(s);
     }
   } catch {
     $("conn").className = "conn off";
