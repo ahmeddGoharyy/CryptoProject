@@ -165,7 +165,7 @@ class CertificateAuthority:
 
 
     def _reload_config(self) -> None:
-        """Re-read config/ca.json so users added in the control panel are picked up without a restart."""
+        """Re-read config/ca.json and enrollment_tokens.json so users added in the control panel are picked up without a restart."""
         if self.config_path is None:
             return
         try:

@@ -1,7 +1,9 @@
 # The control panel server on :55550: starts the CA and users, shows their status, and serves the user directory.
 
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -22,10 +24,17 @@ class NewUser(BaseModel):
     name: str
 
 
+class ResetRequest(BaseModel):
+    """The caller must send {"confirm": "reset"}, so a reset never happens by accident."""
+    confirm: Literal["reset"]
+
+
 def create_app():
     """Build the control-panel app."""
     settings = registry.load_settings()
     procs = ProcessManager(registry.ROOT, registry.DATA_DIR / "logs")
+    # Nothing may be started or added while a reset is deleting files.
+    lifecycle = threading.Lock()
 
     def start_ca():
         procs.start("ca", "ca.server", "--port", str(settings["ca_port"]))
@@ -42,6 +51,8 @@ def create_app():
     @asynccontextmanager
     async def lifespan(app):
         """On start-up, launch the CA and every registered user; on shut-down, stop them all."""
+        # Make sure the CA knows the tokens of every registered user.
+        registry.rebuild_tokens()
         start_ca()
         for user in registry.list_users():
             start_user(user["name"])
@@ -103,24 +114,27 @@ def create_app():
     @app.post("/api/users", status_code=201)
     def add_user(body: NewUser):
         """Add a user and start its instance right away."""
-        try:
-            user = registry.add_user(body.name)
-        except registry.RegistryError as exc:
-            raise HTTPException(409 if "exists" in str(exc) else 400, str(exc))
-        start_user(user["name"])
+        with lifecycle:
+            try:
+                user = registry.add_user(body.name)
+            except registry.RegistryError as exc:
+                raise HTTPException(409 if "exists" in str(exc) else 400, str(exc))
+            start_user(user["name"])
         return {"name": user["name"], "url": registry.base_url(user["port"])}
 
     @app.delete("/api/users/{name}")
     def remove_user(name: str):
         """Stop a user's instance and unregister it."""
-        find_user(name)
-        procs.stop(f"user-{name}")
-        registry.remove_user(name)
+        with lifecycle:
+            find_user(name)
+            procs.stop(f"user-{name}")
+            registry.remove_user(name)
         return {"status": "removed"}
 
     @app.post("/api/users/{name}/start")
     def start_user_route(name: str):
-        start_user(find_user(name)["name"])
+        with lifecycle:
+            start_user(find_user(name)["name"])
         return {"status": "starting"}
 
     @app.post("/api/users/{name}/stop")
@@ -130,13 +144,30 @@ def create_app():
 
     @app.post("/api/ca/start")
     def start_ca_route():
-        start_ca()
+        with lifecycle:
+            start_ca()
         return {"status": "starting"}
 
     @app.post("/api/ca/stop")
     def stop_ca_route():
         procs.stop("ca")
         return {"status": "stopped"}
+
+    @app.post("/api/reset")
+    def reset_everything(body: ResetRequest):
+        """Reset button: stop everything, delete all users, keys, certificates and logs, then start a new CA."""
+        with lifecycle:
+            services = [("ca", "The CA", settings["ca_port"])]
+            services += [(f"user-{u['name']}", u["name"], u["port"]) for u in registry.list_users()]
+            # A service started by hand would keep its old keys in memory, so refuse until it is stopped.
+            external = [f"{label} (:{port})" for key, label, port in services
+                        if procs.state(key) != "running" and not registry.port_free(port)]
+            if external:
+                raise HTTPException(409, f"Started outside this panel, stop it first: {', '.join(external)}")
+            procs.stop_all()
+            registry.reset()
+            start_ca()
+        return {"status": "reset"}
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app

@@ -43,7 +43,7 @@ The compression function only takes whole 64-byte blocks, so the message is alwa
 2. Append zero bytes until the length is 56 mod 64. The code computes the count as `(55 - len(data)) % 64`.
 3. Append the original length **in bits** as a 64-bit big-endian integer.
 
-The length field stops two different messages from padding to the same bytes. For example, `"abc"` and `"abc\x80"` would otherwise both end with `0x80 00 …`. A message of 55 bytes fits in one block, while a message of 56 bytes needs two, because the length field no longer fits. `test_padding_boundaries` checks these edges.
+The length field stops two different messages from padding to the same bytes. For example, `"abc"` and `"abc\x80"` would otherwise both end with `0x80 00 …`. A message of 55 bytes fits in one block, while a message of 56 bytes needs two, because the length field no longer fits.
 
 ### 1.4 Constants: "nothing up my sleeve"
 

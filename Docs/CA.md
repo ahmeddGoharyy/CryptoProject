@@ -36,7 +36,8 @@ Open **http://127.0.0.1:55551/** (or **Open** next to the CA in the control pane
 |---|---|
 | `port` | CA port (55551); `--port` on the command line overrides it |
 | `cert_validity_seconds` | lifetime of issued certificates (300 s, short on purpose to demo renewal) |
-| `enrollment_tokens` | `identity -> secret token`; a token proves who may ask for which identity. The app server adds a token when a user is created, so the CA **re-reads this file on every `/enroll` and `/renew`** |
+
+The enrollment tokens are in `config/enrollment_tokens.json`, next to `ca.json`: `{identity: secret token}`. A token proves who may ask for which identity. The app server adds a token when a user is created, so the CA **re-reads both files on every `/enroll` and `/renew`**. The token file is gitignored because every machine has its own users; if it is missing, no user can enroll yet.
 
 ## API
 

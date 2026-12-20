@@ -1,4 +1,4 @@
-# CA settings, read from config/ca.json.
+# CA settings from config/ca.json, and the enrollment tokens from config/enrollment_tokens.json next to it.
 
 import json
 from dataclasses import dataclass, field
@@ -6,6 +6,8 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "ca.json"
+# Kept out of git: every machine has its own users and tokens.
+TOKENS_FILENAME = "enrollment_tokens.json"
 DEFAULT_DATA_DIR = PROJECT_ROOT / "data" / "ca"
 
 
@@ -26,11 +28,15 @@ def load_config(path=None) -> CAConfig:
     path = Path(path) if path else DEFAULT_CONFIG_PATH
     with open(path, encoding="utf-8") as f:
         raw = json.load(f)
-    tokens = raw.get("enrollment_tokens", {})
+    try:
+        # A missing token file just means no user has been added yet.
+        tokens = json.loads(path.with_name(TOKENS_FILENAME).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        tokens = {}
     if not isinstance(tokens, dict) or not all(
         isinstance(k, str) and isinstance(v, str) for k, v in tokens.items()
     ):
-        raise ValueError("enrollment_tokens must map identity -> token (strings)")
+        raise ValueError("enrollment_tokens.json must map identity -> token (strings)")
     defaults = CAConfig()
     return CAConfig(
         port=int(raw.get("port", defaults.port)),

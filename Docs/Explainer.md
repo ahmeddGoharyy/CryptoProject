@@ -23,7 +23,8 @@ Start it with `.venv/bin/python -m launcher` and open http://127.0.0.1:55550/. E
 | `data/<user>/<user>.key` | User's RSA private key (mode 0600) | **never** |
 | `data/<user>/<user>.crt` | User's own certificate | it is public |
 | `config/<user>.json` | Port, CA address, enrollment token | no |
-| `config/ca.json` | Certificate lifetime, enrollment tokens | no |
+| `config/ca.json` | Certificate lifetime | no |
+| `config/enrollment_tokens.json` | Enrollment token of each user on this machine (not in git) | no |
 | Session keys | In memory only, per peer | never; gone after a restart |
 
 ## 3. The crypto, and where each piece is used

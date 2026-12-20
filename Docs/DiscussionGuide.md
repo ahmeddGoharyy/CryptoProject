@@ -34,7 +34,7 @@ python -m launcher
 - **Adding a user** in the control panel (`launcher/registry.add_user`) does four things:
   1. Picks the next free port.
   2. Writes `config/<name>.json`.
-  3. Generates a random **enrollment token** and stores it in `config/ca.json`, where the CA reads it.
+  3. Generates a random **enrollment token** and stores it in `config/enrollment_tokens.json`, where the CA reads it. The launcher rebuilds this file from the users' configs at every start.
   4. Registers the user in `config/users.json` and starts the instance.
 - **Peer discovery:** each instance reads `GET http://127.0.0.1:55550/api/users` (name to URL) every time its page polls. There is no static peer list.
 
@@ -59,7 +59,8 @@ Periodic work happens **inside those polls**. For example, `Node.refresh()` upda
 | CA root certificate (self-signed) | `data/ca/root_ca.crt` | `CA:TRUE` basic constraint, serial 1 |
 | Issued user certificates | `data/ca/issued/<name>.crt` | one current certificate per identity |
 | Revoked certificates | `data/ca/revoked/<name>-<serial>.crt` plus `data/ca/revoked.json` | the list records the key id = SHA-256 of the modulus |
-| CA settings and tokens | `config/ca.json` | port, `cert_validity_seconds: 300`, `enrollment_tokens` |
+| CA settings | `config/ca.json` | port, `cert_validity_seconds: 300` |
+| Enrollment tokens | `config/enrollment_tokens.json` | `{name: token}`, generated, gitignored |
 | Launcher ports | `config/launcher.json` | 55550 / 55551 / 55552 |
 | User registry | `config/users.json` | generated, gitignored |
 | Per-user config | `config/<name>.json` | identity, port, ca_url, token, root_ca_cert path, directory_url, rsa_bits |
@@ -169,7 +170,7 @@ Only `config/launcher.json` and `config/ca.json` are committed to git. Everythin
 - `static/app.js`: polls every second; full snapshot on first load, then only new events.
 - `launcher/`:
   - `app.py`: control panel, `/api/users`, `/api/status`, add, remove, start and stop. `sync_root_cert` copies the root file.
-  - `registry.py`: users, ports and tokens.
+  - `registry.py`: users, ports and tokens; `reset()` deletes everything generated at run time.
   - `processes.py`: starts and stops child processes.
 
 ---
@@ -261,6 +262,9 @@ open:  no session        → 409
 - **Admin Renew** (`reissue`): the CA signs a new certificate for the **same key**. The instance picks it up when its local copy expires: `/renew` returns 409, then it uses the CA's copy because that copy carries its key.
 - **Short lifetime (300 s)** shows renewal working and limits how long a stolen certificate stays useful.
 
+### 5.6 Reset everything (control panel)
+The **Reset everything** button (`POST /api/reset {confirm: "reset"}`) stops the CA and all users, then deletes `data/` (every key, certificate and log), all user configs, `users.json`, `enrollment_tokens.json` and `config/root_ca.crt`. It then starts a CA with a brand-new key. It refuses with 409 if a service was started by hand, because that process would keep its old keys in memory.
+
 ---
 
 ## 6. HTTP APIs and status codes
@@ -283,7 +287,7 @@ open:  no session        → 409
 | `/`, `/ui/state`, `/ui/send`, `/ui/handshake`, `/ui/renew` | own GUI | a failed action returns 502 and shows an error in the GUI |
 
 ### Launcher (:55550)
-`/`, `GET /api/users` (directory), `GET /api/status`, and user add, remove, start and stop, plus CA start and stop.
+`/`, `GET /api/users` (directory), `GET /api/status`, user add, remove, start and stop, CA start and stop, and `POST /api/reset`.
 
 Details: invalid JSON returns **400**, not 422 (custom handler). The JSON field `from` is a Python keyword, so the models use `from_ = Field(alias="from")`. Binary data travels as base64.
 
@@ -307,7 +311,7 @@ Details: invalid JSON returns **400**, not 422 (custom handler). The JSON field 
 **Limits, which are fine to admit:**
 - No replay protection inside a session (no message counters or sequence numbers). An attacker could re-send a captured message.
 - Revocation is checked by asking the CA live; there is no CRL or OCSP format.
-- The tokens are stored in plaintext in `config/ca.json`.
+- The tokens are stored in plaintext in `config/enrollment_tokens.json`.
 - Everything runs over plain HTTP on localhost; our own crypto provides the security, not TLS.
 - From-scratch Python crypto is not constant-time at the arithmetic level. It is educational and not production-grade.
 - Session keys and history live in RAM only.

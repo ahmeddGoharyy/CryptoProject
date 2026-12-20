@@ -15,7 +15,7 @@ This is a university team project: an end-to-end encrypted messaging app with a 
 
 ## Runtime topology
 
-`python -m launcher` starts the **app server on :55550**: the control panel, plus the user directory at `GET /api/users`. It starts the **CA on :55551** (`python -m ca.server --port 55551`) and one **user instance per registered user on :55552+** (`python -m messaging.main --id <name>`) as child processes, logging to `data/logs/`. Adding a user writes `config/<name>.json`, puts its enrollment token into `config/ca.json`, and registers it in `config/users.json`. Instances read the directory to discover peers each time their page polls. The launcher copies `data/ca/root_ca.crt` to `config/root_ca.crt` locally.
+`python -m launcher` starts the **app server on :55550**: the control panel, plus the user directory at `GET /api/users`. It starts the **CA on :55551** (`python -m ca.server --port 55551`) and one **user instance per registered user on :55552+** (`python -m messaging.main --id <name>`) as child processes, logging to `data/logs/`. Adding a user writes `config/<name>.json`, puts its enrollment token into `config/enrollment_tokens.json` (rebuilt from the user configs at startup), and registers it in `config/users.json`. Instances read the directory to discover peers each time their page polls. The launcher copies `data/ca/root_ca.crt` to `config/root_ca.crt` locally.
 
 ## Commands
 
@@ -29,7 +29,7 @@ python -m messaging.main --id alice      # one instance by hand (user must alrea
 
 `rsa_dh/` (M1), `aes/` (M2), `sha256_hmac/` (M3), `ca/` (M4), `pki/` (M5), `launcher/` + `messaging/` (M6). Shared code lives in `common/` (encoding, error classes, `steps.py` GUI events, and `x509_codec.py` shared by M4 and M5). Keep each change inside the folder of the member it belongs to. Modules call each other only through the public functions listed in Architecture.md §4.
 
-Only `config/launcher.json` and `config/ca.json` are committed. Per-user configs, `users.json` and `root_ca.crt` are generated and gitignored, and so is `data/` (keys, certificates, logs). There is no static peer list.
+Only `config/launcher.json` and `config/ca.json` are committed. Per-user configs, `users.json`, `enrollment_tokens.json` and `root_ca.crt` are generated and gitignored, and so is `data/` (keys, certificates, logs). There is no static peer list.
 
 ## Hard constraints
 

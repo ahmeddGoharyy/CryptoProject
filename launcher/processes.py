@@ -33,6 +33,7 @@ class ProcessManager:
                 proc.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 proc.kill()
+                proc.wait()
 
     def stop_all(self):
         """Stop every child process (when the launcher shuts down)."""

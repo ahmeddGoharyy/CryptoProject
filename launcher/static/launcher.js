@@ -189,5 +189,22 @@ $("add-form").addEventListener("submit", async (event) => {
   refresh();
 });
 
+// Reset button: asks for confirmation, then the server deletes everything and starts a fresh CA.
+$("reset-btn").addEventListener("click", async () => {
+  if (!confirm("Reset everything?\n\nThis stops the CA and all users and permanently deletes every user, key, certificate and log on this machine. It can't be undone.")) return;
+  const btn = $("reset-btn");
+  btn.disabled = true;
+  btn.textContent = "Resetting…";
+  try {
+    await api("POST", "/api/reset", { confirm: "reset" });
+    toast("Reset done", "Everything was deleted. The CA is starting with a new key.");
+  } catch (err) {
+    toast("Reset failed", err.message, true);
+  }
+  btn.disabled = false;
+  btn.textContent = "Reset everything";
+  refresh();
+});
+
 refresh();
 setInterval(refresh, POLL_MS);

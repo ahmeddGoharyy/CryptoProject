@@ -42,6 +42,12 @@
         <p class="form-error" id="add-error" hidden></p>
         <ul class="services" id="users"></ul>
       </section>
+
+      <section class="panel">
+        <h2>Start over</h2>
+        <p class="meta reset-note">Deletes every user, key, certificate and log on this machine, then starts a new CA.</p>
+        <button class="btn danger" id="reset-btn" type="button">Reset everything</button>
+      </section>
     </aside>
 
     <main class="guide">
@@ -110,6 +116,14 @@
           <li>Within a few seconds the new user appears in every other user's peer list.</li>
         </ul>
         <p>Removing a user stops the instance, revokes its token and deletes its config. Its keys are kept on disk.</p>
+
+        <h2>Starting over</h2>
+        <p>
+          <strong>Reset everything</strong> returns this machine to the state of a fresh clone. It stops the CA and
+          every user, deletes everything in <code>data/</code>, all user configs, the root certificate and the
+          enrollment tokens, then starts a CA with a new key. Use it when certificates or users no longer match,
+          for example after a teammate changes the CA or the crypto code. It only affects your machine, and it can't be undone.
+        </p>
 
         <h2>Status in the sidebar</h2>
         <dl class="states">
