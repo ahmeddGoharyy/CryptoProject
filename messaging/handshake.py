@@ -40,10 +40,6 @@ def dh_bytes(value: int) -> bytes:
     return value.to_bytes(DH_BYTES, "big")
 
 
-def _short(data: bytes, n: int = 8) -> str:
-    return data[:n].hex() + "…"
-
-
 def key_check(aes_key: bytes, hmac_key: bytes) -> str:
     """A short fingerprint of the session keys. Both GUIs show it, so a user can see the keys match without revealing them."""
     return sha256(b"key-check" + aes_key + hmac_key)[:4].hex()
@@ -54,10 +50,9 @@ def _established(peer, kex, mode, aes_key, hmac_key, initiator) -> Session:
     emit(
         "HANDSHAKE",
         f"Secure session with {peer} established",
-        f"{KEX_NAMES[kex]}, AES-128-{mode} + HMAC-SHA256; "
-        f"key check value {key_check(aes_key, hmac_key)}; "
+        f"{KEX_NAMES[kex]}, AES-128-{mode} + HMAC-SHA256; key check value {key_check(aes_key, hmac_key)}",
         # The session keys are shown in the GUI so the demo can compare them on both sides.
-        f"AES key = {aes_key.hex()}; HMAC key = {hmac_key.hex()}",
+        {"AES key": aes_key, "HMAC key": hmac_key},
     )
     return Session(peer=peer, kex=kex, mode=mode, aes_key=aes_key, hmac_key=hmac_key, initiator=initiator)
 
@@ -84,7 +79,8 @@ def initiate(identity: str, priv, peer: str, peer_url: str, kex: str, mode: str,
         # Signed DH: send g^a signed with our RSA key.
         a, g_a = dh_generate_keypair()
         signature = rsa_sign(priv, transcript("DH-1", *ids, dh_bytes(g_a)))
-        emit("HANDSHAKE", "Sending signed DH value g^a", f"g^a = {_short(dh_bytes(g_a))}, RSA signature over kex‖mode‖g^a")
+        emit("HANDSHAKE", "Sending signed DH value g^a", "RSA signature over kex‖mode‖g^a",
+             {"g^a": dh_bytes(g_a), "Signature": signature})
         status, body = client.post_handshake(peer_url, {
             "from": identity, "kex": kex, "mode": mode,
             "dh_pub": b64e(dh_bytes(g_a)), "signature": b64e(signature)})
@@ -103,7 +99,7 @@ def initiate(identity: str, priv, peer: str, peer_url: str, kex: str, mode: str,
         if not rsa_verify(peer_pub, transcript("DH-2", *ids, dh_bytes(g_a), g_b_bytes), peer_sig):
             raise HandshakeError(f"{peer}'s signature over its DH value is invalid")
         emit("HANDSHAKE", f"{peer}'s DH value g^b received, signature OK",
-             f"g^b = {_short(g_b_bytes)}, verified with the key from {peer}'s certificate")
+             f"verified with the key from {peer}'s certificate", {"g^b": g_b_bytes, "Signature": peer_sig})
         try:
             # Both sides now compute g^ab without it ever being sent.
             secret = dh_shared_secret(a, bytes_to_int(g_b_bytes))
@@ -114,12 +110,14 @@ def initiate(identity: str, priv, peer: str, peer_url: str, kex: str, mode: str,
 
     # RSA key transport: pick a random secret and encrypt it with the peer's certified public key.
     secret = secrets.token_bytes(SECRET_BYTES)
-    emit("KEYGEN", "Random 256-bit session secret generated", "from the OS random source (secrets.token_bytes)")
+    emit("KEYGEN", "Random 256-bit session secret generated", "from the OS random source (secrets.token_bytes)",
+         {"Session secret": secret})
     wrapped = rsa_encrypt(peer_pub, secret)
     # Signing the wrapped secret proves it came from us.
     signature = rsa_sign(priv, transcript("RSA-1", *ids, wrapped))
     emit("HANDSHAKE", f"Sending wrapped secret to {peer}",
-         f"RSA-OAEP with {peer}'s certified key, {len(wrapped)} bytes; RSA signature over kex‖mode‖wrapped")
+         f"RSA-OAEP with {peer}'s certified key, {len(wrapped)} bytes; RSA signature over kex‖mode‖wrapped",
+         {"Wrapped secret": wrapped, "Signature": signature})
     status, body = client.post_handshake(peer_url, {
         "from": identity, "kex": kex, "mode": mode,
         "wrapped_key": b64e(wrapped), "signature": b64e(signature)})
@@ -135,7 +133,8 @@ def initiate(identity: str, priv, peer: str, peer_url: str, kex: str, mode: str,
     # The confirmation proves the peer decrypted the same secret and derived the same keys.
     if not hmac_equal(confirm, hmac_sha256(hmac_key, transcript("RSA-CONFIRM", *ids, wrapped))):
         raise HandshakeError(f"{peer}'s key confirmation does not match (key mismatch)")
-    emit("HMAC", f"Key confirmation from {peer} OK", f"{peer} decrypted the same secret (HMAC {_short(confirm)})")
+    emit("HMAC", f"Key confirmation from {peer} OK", f"{peer} decrypted the same secret",
+         {"Confirmation HMAC": confirm})
     return _established(peer, kex, mode, aes_key, hmac_key, initiator=True)
 
 
@@ -157,13 +156,14 @@ def respond(identity: str, priv, request, verify_peer):
         if not rsa_verify(peer_pub, transcript("DH-1", *ids, g_a_bytes), signature):
             raise HandshakeError(f"{peer}'s signature over its DH value is invalid")
         emit("HANDSHAKE", f"{peer}'s DH value g^a received, signature OK",
-             f"g^a = {_short(g_a_bytes)}, verified with the key from {peer}'s certificate")
+             f"verified with the key from {peer}'s certificate", {"g^a": g_a_bytes, "Signature": signature})
         # The initiator's signature checked out: make our own DH pair and the shared secret.
         b, g_b = dh_generate_keypair()
         secret = dh_shared_secret(b, bytes_to_int(g_a_bytes))
         # Sign g^a and g^b together so our answer cannot be reused in another handshake.
         reply_sig = rsa_sign(priv, transcript("DH-2", *ids, g_a_bytes, dh_bytes(g_b)))
-        emit("HANDSHAKE", "Sending signed DH value g^b", f"g^b = {_short(dh_bytes(g_b))}, RSA signature over kex‖mode‖g^a‖g^b")
+        emit("HANDSHAKE", "Sending signed DH value g^b", "RSA signature over kex‖mode‖g^a‖g^b",
+             {"g^b": dh_bytes(g_b), "Signature": reply_sig})
         aes_key, hmac_key = derive_keys(secret)
         session = _established(peer, kex, mode, aes_key, hmac_key, initiator=False)
         return session, {"from": identity, "dh_pub": b64e(dh_bytes(g_b)), "signature": b64e(reply_sig)}
@@ -172,7 +172,8 @@ def respond(identity: str, priv, request, verify_peer):
     if not rsa_verify(peer_pub, transcript("RSA-1", *ids, wrapped), signature):
         raise HandshakeError(f"{peer}'s signature over the wrapped secret is invalid")
     emit("HANDSHAKE", f"{peer}'s wrapped secret received, signature OK",
-         f"{len(wrapped)} bytes, verified with the key from {peer}'s certificate")
+         f"{len(wrapped)} bytes, verified with the key from {peer}'s certificate",
+         {"Wrapped secret": wrapped, "Signature": signature})
     try:
         # Only we can unwrap it, with our private key.
         secret = rsa_decrypt(priv, wrapped)
@@ -183,6 +184,6 @@ def respond(identity: str, priv, request, verify_peer):
     aes_key, hmac_key = derive_keys(secret)
     # Prove to the initiator that we got the same keys.
     confirm = hmac_sha256(hmac_key, transcript("RSA-CONFIRM", *ids, wrapped))
-    emit("HMAC", "Key confirmation computed", f"HMAC-SHA256 over kex‖mode‖wrapped = {_short(confirm)}")
+    emit("HMAC", "Key confirmation computed", "HMAC-SHA256 over kex‖mode‖wrapped", {"Confirmation HMAC": confirm})
     session = _established(peer, kex, mode, aes_key, hmac_key, initiator=False)
     return session, {"from": identity, "confirm": b64e(confirm)}

@@ -28,7 +28,7 @@ def aes_cbc_encrypt(key: bytes, plaintext: bytes, iv: bytes = None):
     for i in range(0, len(data), 16):
         prev = encrypt_block(_xor(data[i:i + 16], prev), round_keys)
         out += prev
-    emit("ENCRYPT", "AES-128-CBC encrypt", f"IV = {iv.hex()[:16]}…, {len(out)} bytes ciphertext")
+    emit("ENCRYPT", "AES-128-CBC encrypt", f"{len(out)} bytes ciphertext", {"IV": iv, "Ciphertext": bytes(out)})
     return iv, bytes(out)
 
 
@@ -43,7 +43,7 @@ def aes_cbc_decrypt(key: bytes, iv: bytes, ciphertext: bytes) -> bytes:
         block = ciphertext[i:i + 16]
         out += _xor(decrypt_block(block, round_keys), prev)
         prev = block
-    emit("DECRYPT", "AES-128-CBC decrypt", f"IV = {iv.hex()[:16]}…, {len(ciphertext)} bytes ciphertext")
+    emit("DECRYPT", "AES-128-CBC decrypt", f"{len(ciphertext)} bytes ciphertext", {"IV": iv, "Ciphertext": ciphertext})
     return pkcs7_unpad(bytes(out))
 
 
@@ -64,12 +64,12 @@ def aes_cfb_encrypt(key: bytes, plaintext: bytes, iv: bytes = None):
     """CFB encrypt. Returns (iv, ciphertext); the ciphertext has the same length as the plaintext."""
     iv = iv if iv is not None else secrets.token_bytes(16)
     ciphertext = _cfb(key, iv, plaintext, decrypting=False)
-    emit("ENCRYPT", "AES-128-CFB encrypt", f"IV = {iv.hex()[:16]}…, {len(ciphertext)} bytes ciphertext")
+    emit("ENCRYPT", "AES-128-CFB encrypt", f"{len(ciphertext)} bytes ciphertext", {"IV": iv, "Ciphertext": ciphertext})
     return iv, ciphertext
 
 
 def aes_cfb_decrypt(key: bytes, iv: bytes, ciphertext: bytes) -> bytes:
     """CFB decrypt."""
     plaintext = _cfb(key, iv, ciphertext, decrypting=True)
-    emit("DECRYPT", "AES-128-CFB decrypt", f"IV = {iv.hex()[:16]}…, {len(ciphertext)} bytes ciphertext")
+    emit("DECRYPT", "AES-128-CFB decrypt", f"{len(ciphertext)} bytes ciphertext", {"IV": iv, "Ciphertext": ciphertext})
     return plaintext

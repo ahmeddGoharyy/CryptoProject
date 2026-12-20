@@ -35,7 +35,8 @@ def dh_generate_keypair() -> tuple[int, int]:
     """Return a fresh (a, g^a mod p). A new pair is made for every handshake."""
     private = randbelow(_DH_Q - 2) + 2
     public = mod_exp(DH_G, private, DH_P)
-    emit("KEYGEN", "Ephemeral Diffie–Hellman key pair generated", "2048-bit MODP group")
+    emit("KEYGEN", "Ephemeral Diffie–Hellman key pair generated", "2048-bit MODP group",
+         {"Private exponent": private, "Public value": public})
     return private, public
 
 
@@ -50,5 +51,5 @@ def dh_shared_secret(my_priv: int, peer_pub: int) -> bytes:
         raise ValueError("DH public value is outside the prime-order subgroup")
 
     secret = mod_exp(peer_pub, my_priv, DH_P).to_bytes(_SECRET_BYTES, "big")
-    emit("HANDSHAKE", "Diffie–Hellman shared secret computed")
+    emit("HANDSHAKE", "Diffie–Hellman shared secret computed", "", {"Shared secret g^ab": secret})
     return secret

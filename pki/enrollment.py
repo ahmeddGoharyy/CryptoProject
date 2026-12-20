@@ -5,7 +5,7 @@ from common.errors import CertError, EnrollmentError
 from common.steps import emit
 from pki import ca_client, storage, verify
 from pki.config import load_config
-from pki.verify import load_root, short_hex, verify_certificate
+from pki.verify import load_root, verify_certificate
 from rsa_dh.rsa import rsa_generate_keypair, rsa_verify
 
 # Possible states of the locally stored certificate.
@@ -16,12 +16,13 @@ def load_or_create_keys(identity: str, bits: int = 2048):
     """Load our RSA key pair, or generate and save one on first run."""
     keys = storage.load_keypair(identity)
     if keys is not None:
-        emit("KEYGEN", "RSA key pair loaded", f"data/{identity}/{identity}.key, n = {short_hex(keys[0][0])}")
+        emit("KEYGEN", "RSA key pair loaded", f"data/{identity}/{identity}.key", {"n": keys[0][0], "e": keys[0][1]})
         return keys
     emit("KEYGEN", f"Generating RSA-{bits} key pair", "Miller-Rabin primes p, q; e = 65537; d = e⁻¹ mod φ(n)")
     pub, priv = rsa_generate_keypair(bits)
     storage.save_keypair(identity, pub, priv)
-    emit("KEYGEN", "Private key stored locally", f"data/{identity}/{identity}.key (mode 0600, never sent); n = {short_hex(pub[0])}")
+    emit("KEYGEN", "Private key stored locally", f"data/{identity}/{identity}.key (mode 0600, never sent)",
+         {"n": pub[0], "e": pub[1]})
     return pub, priv
 
 
@@ -71,7 +72,7 @@ def _rejected(route: str, status: int, body: dict) -> EnrollmentError:
 def _request(route: str, config: dict, identity: str, pub, priv):
     """Build a fresh CSR and send it to /enroll or /renew."""
     csr = x509_codec.build_csr(identity, pub, priv)
-    emit("CERT", "CSR built and signed", f"CN={identity}, RSA public key n = {short_hex(pub[0])}, signed with own private key")
+    emit("CERT", "CSR built and signed", f"CN={identity}, signed with own private key", {"n": pub[0], "e": pub[1]})
     call = ca_client.enroll if route == "/enroll" else ca_client.renew
     status, body = call(config["ca_url"], csr, config["enrollment_token"])
     emit("CERT", f"POST {route} → HTTP {status}", ca_client.detail(body))

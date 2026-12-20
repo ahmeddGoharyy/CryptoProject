@@ -45,9 +45,10 @@ class UIHub:
         self.events = self.events[-MAX_EVENTS:]
 
 
-    def step(self, category, title, detail=""):
-        """One crypto step for the steps panel (subscribed to common.steps)."""
-        entry = {"category": category.upper(), "title": title, "detail": detail, "time": _now()}
+    def step(self, category, title, detail="", values=None):
+        """One crypto step for the steps panel (subscribed to common.steps). values: label -> full value text."""
+        entry = {"category": category.upper(), "title": title, "detail": detail,
+                 "values": dict(values or {}), "time": _now()}
         self.steps = (self.steps + [entry])[-MAX_EVENTS:]
         self._event("step", entry)
 

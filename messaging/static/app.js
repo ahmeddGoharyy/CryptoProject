@@ -436,8 +436,28 @@ function appendStep(step, fresh) {
     el("strong", "", step.title),
   );
   if (step.detail) li.append(el("span", "detail", step.detail));
+  for (const [label, value] of Object.entries(step.values || {})) li.append(stepValue(label, value));
   list.append(li);
   if (atBottom || !fresh) list.scrollTop = list.scrollHeight;
+}
+
+// One full key or data value of a step, with a button that copies it.
+function stepValue(label, value) {
+  const row = el("div", "value");
+  const btn = el("button", "copy", "Copy");
+  btn.type = "button";
+  btn.title = `Copy ${label}`;
+  btn.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      btn.textContent = "Copied";
+    } catch {
+      btn.textContent = "Failed";
+    }
+    setTimeout(() => { btn.textContent = "Copy"; }, 1200);
+  };
+  row.append(el("span", "label", label), el("code", "", value), btn);
+  return row;
 }
 
 // Wire up the buttons.

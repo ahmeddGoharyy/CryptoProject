@@ -15,12 +15,6 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def short_hex(n: int, digits: int = 16) -> str:
-    """Shorten a big number for display in the GUI."""
-    text = f"{n:x}"
-    return f"0x{text[:digits]}…" if len(text) > digits else f"0x{text}"
-
-
 def load_root(root_path) -> dict:
     """Load the trusted root from the local file copied by the launcher (never from the network)."""
     try:
@@ -83,5 +77,6 @@ def fetch_and_verify(identity: str, peer_id: str):
     emit("CERT", f"Fetched {peer_id}'s certificate from the CA", f"GET /certificate/{peer_id}")
 
     cert = verify_certificate(body["certificate"].encode("ascii", "replace"), peer_id, root)
-    emit("CERT", f"{peer_id}'s RSA public key extracted", f"n = {short_hex(cert['rsa_pub'][0])}, e = {cert['rsa_pub'][1]}")
+    emit("CERT", f"{peer_id}'s RSA public key extracted", f"e = {cert['rsa_pub'][1]}",
+         {"n": cert["rsa_pub"][0], "e": cert["rsa_pub"][1]})
     return cert["rsa_pub"]

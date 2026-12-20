@@ -19,5 +19,6 @@ def derive_keys(secret: bytes) -> tuple[bytes, bytes]:
     first = hmac_sha256(pseudorandom_key, _INFO + b"\x01")
     second = hmac_sha256(pseudorandom_key, first + _INFO + b"\x02")
     key_material = first + second
-    emit("HANDSHAKE", "AES and HMAC session keys derived")
+    emit("HANDSHAKE", "AES and HMAC session keys derived", "HKDF-SHA256",
+         {"AES key": key_material[:16], "HMAC key": key_material[16:48]})
     return key_material[:16], key_material[16:48]

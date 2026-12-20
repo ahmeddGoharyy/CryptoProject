@@ -15,7 +15,7 @@ def seal(session, sender: str, text: str) -> dict:
     """Encrypt text with the session's AES key and mode, then add an HMAC over IV || ciphertext."""
     iv, ciphertext = _ENCRYPT[session.mode](session.aes_key, text.encode("utf-8"))
     tag = hmac_sha256(session.hmac_key, iv + ciphertext)
-    emit("HMAC", "HMAC-SHA256 tag computed", f"over IV ‖ ciphertext: {tag[:8].hex()}…")
+    emit("HMAC", "HMAC-SHA256 tag computed", "over IV ‖ ciphertext", {"HMAC tag": tag})
     return {"from": sender, "mode": session.mode, "iv": b64e(iv),
             "ciphertext": b64e(ciphertext), "hmac": b64e(tag)}
 
@@ -30,7 +30,7 @@ def open_message(session, request) -> str:
     # Tampered data is rejected before it ever reaches the decryption code.
     if not hmac_equal(tag, hmac_sha256(session.hmac_key, iv + ciphertext)):
         raise IntegrityError("HMAC mismatch: the message was altered in transit or the keys do not match")
-    emit("HMAC", f"HMAC OK (message from {session.peer})", f"tag {tag[:8].hex()}… matches IV ‖ ciphertext")
+    emit("HMAC", f"HMAC OK (message from {session.peer})", "tag matches IV ‖ ciphertext", {"HMAC tag": tag})
     plaintext = _DECRYPT[session.mode](session.aes_key, iv, ciphertext)
     try:
         return plaintext.decode("utf-8")

@@ -86,7 +86,7 @@ def rsa_encrypt(pub, m: bytes) -> bytes:
     encoded = b"\x00" + masked_seed + masked_data
 
     ciphertext = mod_exp(int.from_bytes(encoded, "big"), e, n).to_bytes(size, "big")
-    emit("HANDSHAKE", "Session secret wrapped with RSA-OAEP")
+    emit("HANDSHAKE", "Session secret wrapped with RSA-OAEP", "", {"Secret": m, "Ciphertext": ciphertext})
     return ciphertext
 
 
@@ -114,7 +114,7 @@ def rsa_decrypt(priv, c: bytes) -> bytes:
     if encoded[0] != 0 or not label_matches or not padding_and_message.startswith(b"\x01"):
         raise ValueError(error)
 
-    emit("HANDSHAKE", "Session secret unwrapped with RSA-OAEP")
+    emit("HANDSHAKE", "Session secret unwrapped with RSA-OAEP", "", {"Ciphertext": c, "Secret": padding_and_message[1:]})
     return padding_and_message[1:]
 
 
