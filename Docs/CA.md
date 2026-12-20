@@ -28,7 +28,7 @@ Open **http://127.0.0.1:55551/** (or **Open** next to the CA in the control pane
 - per certificate: **Details** (all fields + PEM, copy), **Renew** (new certificate for the same key, valid from now), **⬇** (download PEM), **Revoke** (with an RFC 5280 reason);
 - the revocation list and a live activity log.
 
-**Revoke** moves the certificate to `data/ca/revoked/` and adds it to `data/ca/revoked.json`. `GET /certificate/<id>` then answers `410` with reason `revoked`, so no peer trusts it again, and the CA refuses to certify the same public key again (`403 key_revoked`): the instance must generate a new key pair. To stop a user from getting any certificate, remove the user in the control panel, which revokes its enrollment token.
+**Revoke** moves the certificate to `data/ca/revoked/` and adds it to `data/ca/revoked.json`. `GET /certificate/<id>` then answers `410` with reason `revoked`, so no peer trusts it again, and the CA refuses to certify the same public key again (`403 key_revoked`): the instance must generate a new key pair. Each instance asks the CA about its own certificate every 5 seconds (`messaging/node.py`); on `410 revoked` it drops its sessions, shows "Revoked", makes a new key pair and enrolls again by itself. To stop a user from getting any certificate, remove the user in the control panel, which revokes its enrollment token.
 
 ## Settings (`config/ca.json`)
 
