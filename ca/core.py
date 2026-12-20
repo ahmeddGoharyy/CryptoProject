@@ -2,7 +2,9 @@
 
 import json
 import logging
+import functools
 import secrets
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -49,6 +51,19 @@ class Gone(CAError):
     status = 410
 
 
+def _locked(method):
+    """Run a CA method that reads then writes certificates one request at a time.
+
+    FastAPI runs normal routes in worker threads. Without this lock, two simultaneous /enroll
+    requests for the same name could both see "no certificate yet" and both sign one.
+    """
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -72,6 +87,7 @@ class CertificateAuthority:
         self.config = config
         self.config_path = config_path
         self.clock = clock
+        self._lock = threading.RLock()
         self.issued_dir = self.data_dir / "issued"
         self.pub = None
         self.priv = None
@@ -229,6 +245,7 @@ class CertificateAuthority:
         self._note("INFO", "certificate signed and stored for %r (valid %ds)", identity, self.config.cert_validity_seconds)
         return cert
 
+    @_locked
     def issue_certificate(self, csr_pem: bytes, token: str) -> bytes:
         """POST /enroll. Refused with 409 if the identity already has a certificate."""
         csr = self._check_request(csr_pem, token)
@@ -236,6 +253,7 @@ class CertificateAuthority:
             raise Conflict(f"{csr['identity']!r} is already enrolled; use /renew after it expires")
         return self._sign_certificate(csr["identity"], csr["rsa_pub"])
 
+    @_locked
     def renew_certificate(self, csr_pem: bytes, token: str) -> bytes:
         """POST /renew. Only allowed once the current certificate has expired; the CSR may carry a new key."""
         csr = self._check_request(csr_pem, token)
@@ -262,6 +280,7 @@ class CertificateAuthority:
         return cert_pem
 
 
+    @_locked
     def revoke(self, identity: str, reason: str = "unspecified") -> dict:
         """Revoke the current certificate: archive it, add it to the revocation list, remove it from the store."""
         if reason not in REVOCATION_REASONS:
@@ -288,6 +307,7 @@ class CertificateAuthority:
         self._note("WARNING", "certificate of %r revoked (serial %s, reason %s)", identity, cert["serial"], reason)
         return entry
 
+    @_locked
     def reissue(self, identity: str) -> bytes:
         """Admin renewal: a new certificate for the same key, with a fresh validity period."""
         try:

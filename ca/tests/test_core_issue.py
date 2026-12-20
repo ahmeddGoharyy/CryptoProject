@@ -122,3 +122,28 @@ def test_unreadable_token_file_keeps_previous_settings(tmp_path):
     tokens.write_text("{ not json")
     csr, _ = csr_for("alice")
     assert ca.issue_certificate(csr, "alice-tok")
+
+
+def test_simultaneous_enrollments_of_one_name_issue_only_one_certificate(tmp_path):
+    """FastAPI runs routes in threads, so two requests can arrive at the same moment."""
+    import threading
+
+    from ca.core import CAError
+
+    ca = load_or_create_ca(tmp_path, CAConfig(enrollment_tokens={f"user{i}": f"tok{i}" for i in range(15)}))
+    for i in range(15):
+        csr, _ = csr_for(f"user{i}")
+        results, barrier = [], threading.Barrier(2)
+
+        def attempt():
+            barrier.wait()
+            try:
+                ca.issue_certificate(csr, f"tok{i}")
+                results.append(201)
+            except CAError as exc:
+                results.append(exc.status)
+
+        threads = [threading.Thread(target=attempt) for _ in range(2)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        assert sorted(results) == [201, 409]
