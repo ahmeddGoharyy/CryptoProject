@@ -1,10 +1,4 @@
-"""Member 6: instance FastAPI app. Peer routes: POST /handshake, POST /message. The web GUI routes
-(/, /ui/...) are added to the same app by messaging.ui.mount_ui.
-
-Status codes (Architecture.md 5, 11):
-    /handshake  200 · 400 malformed · 401 certificate or signature check failed · 503 CA offline
-    /message    200 · 400 malformed · 401 HMAC mismatch · 409 no session (handshake needed)
-"""
+# The instance's peer API: /health, /handshake and /message, with errors mapped to the agreed status codes.
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -16,11 +10,12 @@ from messaging.session import NoSessionError
 
 
 def create_app(identity: str, node=None) -> FastAPI:
+    """Build the FastAPI app for one instance. The GUI routes are added later by mount_ui."""
     app = FastAPI(title=f"SecureChat instance: {identity}")
 
+    # Malformed requests give 400 instead of FastAPI's default 422.
     @app.exception_handler(RequestValidationError)
     async def malformed_request(request: Request, exc: RequestValidationError):
-        # Team-agreed status for malformed bodies is 400, not FastAPI's default 422.
         return JSONResponse(status_code=400, content={"detail": "malformed request"})
 
     def require_node():
@@ -32,7 +27,7 @@ def create_app(identity: str, node=None) -> FastAPI:
     def health():
         return {"status": "ok", "identity": identity}
 
-    # Sync handlers: FastAPI runs them in its thread pool (they call the CA and do RSA work).
+    # 400 malformed, 401 the peer could not be authenticated, 503 the CA is unreachable.
     @app.post("/handshake")
     def handshake(body: HandshakeRequest):
         try:
@@ -44,6 +39,7 @@ def create_app(identity: str, node=None) -> FastAPI:
         except CAUnavailableError as exc:
             raise HTTPException(503, str(exc)) from None
 
+    # 400 malformed or wrong mode, 401 HMAC mismatch, 409 no session.
     @app.post("/message", response_model=MessageResponse)
     def message(body: MessageRequest):
         try:

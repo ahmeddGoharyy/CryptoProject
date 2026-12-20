@@ -1,7 +1,4 @@
-"""Member 6: starts and stops the CA and user instances as child processes of the app server.
-
-Each child's stdout/stderr goes to data/logs/<key>.log.
-"""
+# Starts and stops the CA and the user instances as separate Python processes, with output going to data/logs/.
 
 import subprocess
 import sys
@@ -9,12 +6,14 @@ from pathlib import Path
 
 
 class ProcessManager:
+    """Keeps the running child processes by key ("ca", "user-alice", ...)."""
     def __init__(self, root: Path, log_dir: Path):
         self.root = root
         self.log_dir = log_dir
-        self._procs = {}  # key -> subprocess.Popen
+        self._procs = {}
 
     def start(self, key, module, *args):
+        """Start `python -m module args...` unless it is already running."""
         proc = self._procs.get(key)
         if proc and proc.poll() is None:
             return
@@ -26,6 +25,7 @@ class ProcessManager:
             )
 
     def stop(self, key):
+        """Ask the process to stop, and kill it if it does not exit within 3 seconds."""
         proc = self._procs.pop(key, None)
         if proc and proc.poll() is None:
             proc.terminate()
@@ -35,11 +35,12 @@ class ProcessManager:
                 proc.kill()
 
     def stop_all(self):
+        """Stop every child process (when the launcher shuts down)."""
         for key in list(self._procs):
             self.stop(key)
 
     def state(self, key):
-        """'running', 'stopped', or 'exited (<code>)' for a child that died on its own."""
+        """"running", "stopped" or "exited (code)"."""
         proc = self._procs.get(key)
         if proc is None:
             return "stopped"
@@ -47,6 +48,7 @@ class ProcessManager:
         return "running" if code is None else f"exited ({code})"
 
     def log_tail(self, key, lines=20):
+        """Last lines of a process's log, shown when it crashed."""
         path = self.log_dir / f"{key}.log"
         if not path.exists():
             return ""

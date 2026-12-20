@@ -1,5 +1,5 @@
+/* Styles of the chat page: top bar, sidebar, chat area and crypto steps panel. */
 :root {
-  /* palette (shared with the control panel) */
   --bg: #EEEEEE;
   --mint: #6FCF97;
   --teal: #2FA084;
@@ -30,7 +30,6 @@ body {
 h1, h2, p { margin: 0; }
 button, input { font: inherit; color: inherit; }
 
-/* ---------- top bar ---------- */
 .topbar {
   flex: none;
   display: flex;
@@ -72,7 +71,6 @@ button, input { font: inherit; color: inherit; }
 .top-toggle[aria-pressed="true"] { background: rgba(255, 255, 255, .14); border-color: transparent; }
 .unseen { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--mint); color: var(--deep); font-size: 11px; line-height: 18px; text-align: center; }
 
-/* ---------- layout ---------- */
 .shell {
   flex: 1;
   min-height: 0;
@@ -84,7 +82,6 @@ button, input { font: inherit; color: inherit; }
 .shell.no-steps .steps-panel { display: none; }
 .sidebar { overflow-y: auto; background: var(--surface); border-right: 1px solid var(--border); }
 
-/* ---------- sidebar ---------- */
 .panel { padding: 18px 20px; border-bottom: 1px solid var(--border); }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .panel h2 { font-size: 13px; font-weight: 650; color: var(--deep); }
@@ -135,7 +132,6 @@ button, input { font: inherit; color: inherit; }
 .hint { margin-top: 6px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .session-note { margin-top: 10px; }
 
-/* ---------- buttons ---------- */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -161,7 +157,6 @@ button, input { font: inherit; color: inherit; }
 .icon-btn:hover { background: var(--hover); color: var(--text); }
 button:focus-visible, input:focus-visible, a:focus-visible, .peers li:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 
-/* ---------- chat ---------- */
 .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .chat-head {
   display: flex;
@@ -198,7 +193,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, .peers li:focus-visi
 #msg-input:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(47, 160, 132, .15); }
 #msg-input:disabled { background: var(--hover); cursor: not-allowed; }
 
-/* ---------- crypto steps ---------- */
 .steps-panel { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--border); }
 .steps-head { display: flex; align-items: center; gap: 10px; padding: 12px 12px 10px 20px; }
 .steps-head h2 { font-size: 13px; font-weight: 650; color: var(--deep); }
@@ -236,7 +230,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, .peers li:focus-visi
 .step .detail { grid-column: 3; color: var(--muted); overflow-wrap: anywhere; }
 .steps .empty { padding: 12px 20px; font: 13px/1.5 var(--font); color: var(--muted); }
 
-/* ---------- toasts ---------- */
 .toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 10; max-width: min(360px, calc(100vw - 32px)); }
 .toast { padding: 10px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); box-shadow: 0 6px 20px rgba(0, 0, 0, .1); font-size: 13px; }
 .toast strong { display: block; color: var(--deep); }
@@ -244,7 +237,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, .peers li:focus-visi
 
 @keyframes flash { from { background: #E4F5EC; } to { background: transparent; } }
 
-/* ---------- smaller screens ---------- */
 @media (max-width: 1180px) {
   .shell, .shell.no-steps { grid-template-columns: 280px minmax(0, 1fr); }
   .steps-panel { position: fixed; top: 52px; right: 0; bottom: 0; width: min(400px, 100vw); z-index: 5; box-shadow: -8px 0 24px rgba(0, 0, 0, .08); }

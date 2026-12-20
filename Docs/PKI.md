@@ -67,14 +67,3 @@ Both sides call it in every handshake. The initiator checks the responder before
 
 The checks run in exactly this order and the first failure raises `CertError`, which aborts the handshake. A responder answers 401 in that case. Each passing check is shown as a `CERT` step in the GUI ("CA signature OK", "Validity dates OK", "Subject matches bob", "bob's RSA public key extracted").
 
-## Tests
-
-`pki/tests/test_pki.py` runs a real CA in-process (TestClient) with a clock the tests can move forward. It covers:
-
-- first enrollment;
-- reuse of a valid certificate without calling the CA;
-- renewal after expiry;
-- recovery of a lost certificate file, and the refusal after a lost key;
-- a wrong token, a CA that is offline, and a missing root;
-- the Renew button on a valid certificate;
-- peer retrieval, plus forged, tampered, expired, wrong-subject and garbage certificates.

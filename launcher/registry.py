@@ -1,10 +1,4 @@
-"""Member 6: user registry for the app server.
-
-Adding a user writes three things:
-    config/users.json      registry: [{"name", "port"}]   (the directory instances read)
-    config/<name>.json     the instance's own settings, including its enrollment token
-    config/ca.json         the token under "enrollment_tokens", which the CA re-reads on each /enroll
-"""
+# Users and settings on disk: config/users.json, config/<name>.json, enrollment tokens in config/ca.json, and the root certificate copy.
 
 import json
 import re
@@ -20,8 +14,10 @@ LAUNCHER_FILE = CONFIG_DIR / "launcher.json"
 USERS_FILE = CONFIG_DIR / "users.json"
 CA_FILE = CONFIG_DIR / "ca.json"
 ROOT_CERT_SOURCE = DATA_DIR / "ca" / "root_ca.crt"
+# Instances trust only this local copy of the root; it never travels over the network.
 ROOT_CERT_TRUSTED = CONFIG_DIR / "root_ca.crt"
 
+# User names: 2-20 characters, lowercase, starting with a letter.
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{1,19}$")
 RESERVED_NAMES = {"ca", "launcher", "admin", "users", "root"}
 
@@ -38,25 +34,28 @@ def _write(path, data):
 
 
 def load_settings():
+    """Ports from config/launcher.json (defaults 55550, 55551, 55552)."""
     return _read(LAUNCHER_FILE, {"port": 55550, "ca_port": 55551, "first_user_port": 55552})
 
 
 def base_url(port):
-    # 127.0.0.1, not "localhost": our servers listen on IPv4 only, and "localhost" may resolve to IPv6
-    # ::1 first and reach another program on the same port (on macOS, AirPlay Receiver uses 5000).
+    """Always 127.0.0.1, never "localhost"."""
     return f"http://127.0.0.1:{port}"
 
 
 def list_users():
+    """Registered users: [{"name", "port"}, ...]."""
     return _read(USERS_FILE, [])
 
 
 def _port_free(port):
+    """True if nothing is listening on the port yet."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         return s.connect_ex(("127.0.0.1", port)) != 0
 
 
 def _next_port(settings, users):
+    """First free port from first_user_port upwards."""
     taken = {settings["port"], settings["ca_port"]} | {u["port"] for u in users}
     port = settings["first_user_port"]
     while port in taken or not _port_free(port):
@@ -65,6 +64,7 @@ def _next_port(settings, users):
 
 
 def add_user(name):
+    """Register a user: give it a port, write its config, and authorize it at the CA with a fresh token."""
     name = name.strip().lower()
     if not NAME_RE.match(name):
         raise RegistryError("Name must be 2-20 characters: lowercase letters, digits, '-' or '_', starting with a letter.")
@@ -76,6 +76,7 @@ def add_user(name):
     if any(u["name"] == name for u in users):
         raise RegistryError(f"User '{name}' already exists.")
     user = {"name": name, "port": _next_port(settings, users)}
+    # Random enrollment token: the user's one secret for asking the CA for certificates.
     token = secrets.token_urlsafe(16)
 
     _write(CONFIG_DIR / f"{name}.json", {
@@ -94,7 +95,7 @@ def add_user(name):
 
 
 def remove_user(name):
-    """Unregister a user and revoke its enrollment token. Its keys in data/<name>/ are kept."""
+    """Unregister a user and withdraw its enrollment token."""
     users = _read(USERS_FILE, [])
     if not any(u["name"] == name for u in users):
         raise RegistryError(f"No user named '{name}'.")
@@ -106,10 +107,7 @@ def remove_user(name):
 
 
 def sync_root_cert():
-    """Copy the CA's root certificate into config/ (local trusted setup, never over the network).
-
-    Returns True when the trusted copy is present.
-    """
+    """Copy data/ca/root_ca.crt to config/root_ca.crt when it is new or has changed."""
     if not ROOT_CERT_SOURCE.exists():
         return ROOT_CERT_TRUSTED.exists()
     data = ROOT_CERT_SOURCE.read_bytes()

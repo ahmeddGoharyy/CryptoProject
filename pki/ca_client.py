@@ -1,8 +1,4 @@
-"""Member 5: HTTP calls to the CA (/enroll, /renew, /certificate/<id>). Bodies are JSON, PEM as text.
-
-Every call returns (status_code, json_body). A CA that cannot be reached raises CAUnavailableError;
-mapping the status codes to errors is up to the caller, because it differs per situation.
-"""
+# HTTP calls from an instance to the CA. Each returns (status code, JSON body).
 
 import httpx
 
@@ -12,6 +8,7 @@ TIMEOUT = 10.0
 
 
 def _call(method: str, url: str, **kwargs):
+    """Send one request. A connection failure becomes CAUnavailableError."""
     try:
         response = httpx.request(method, url, timeout=TIMEOUT, **kwargs)
     except httpx.HTTPError as exc:
@@ -24,17 +21,21 @@ def _call(method: str, url: str, **kwargs):
 
 
 def detail(body: dict) -> str:
+    """The human-readable error text from a CA response."""
     value = body.get("detail", "")
     return value if isinstance(value, str) else str(value)
 
 
 def enroll(ca_url: str, csr_pem: bytes, token: str):
+    """POST /enroll with our CSR and enrollment token."""
     return _call("POST", f"{ca_url}/enroll", json={"csr": csr_pem.decode("ascii"), "token": token})
 
 
 def renew(ca_url: str, csr_pem: bytes, token: str):
+    """POST /renew with a new CSR and our token."""
     return _call("POST", f"{ca_url}/renew", json={"csr": csr_pem.decode("ascii"), "token": token})
 
 
 def get_certificate(ca_url: str, identity: str):
+    """GET /certificate/<identity>: fetch someone's current certificate."""
     return _call("GET", f"{ca_url}/certificate/{identity}")

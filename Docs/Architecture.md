@@ -98,7 +98,7 @@ The CA server (Member 4, `ca/`) uses the same crypto library and has its own Fas
 
 ## 3. Project Folder Layout
 
-Each member works in **their own top-level folder**, and their tests live in that folder's `tests/`. Shared code lives in `common/`. Agree on it on day 1 and change it only after telling the team.
+Each member works in **their own top-level folder**. Shared code lives in `common/`. Agree on it on day 1 and change it only after telling the team.
 
 ```
 CryptoProject/
@@ -112,42 +112,36 @@ CryptoProject/
 │   ├── primes.py              # Miller-Rabin, prime generation, modular inverse
 │   ├── rsa.py                 # keygen, encrypt/decrypt, sign/verify
 │   ├── dh.py                  # group params (RFC 3526), keygen, shared secret
-│   ├── kdf.py                 # derive_keys: secret -> AES key + HMAC key
-│   └── tests/
+│   └── kdf.py                 # derive_keys: secret -> AES key + HMAC key
 │
 ├── aes/                       # MEMBER 2: AES-128 (from scratch)
 │   ├── aes_core.py            # S-box, key expansion, rounds, inverse rounds
 │   ├── padding.py             # PKCS#7
-│   ├── modes.py               # CBC + CFB
-│   └── tests/                 # FIPS-197 vectors
+│   └── modes.py               # CBC + CFB
 │
 ├── sha256_hmac/               # MEMBER 3: SHA-256 + HMAC (from scratch)
 │   ├── sha256.py
-│   ├── hmac_sha256.py
-│   └── tests/                 # "abc", empty string, RFC 4231 HMAC vectors
+│   └── hmac_sha256.py
 │
 ├── ca/                        # MEMBER 4: Certificate Authority server
 │   ├── server.py              # FastAPI app + entry point (python -m ca.server)
 │   ├── core.py                # CA keys, root cert, CSR checks, signing, renewal
 │   ├── store.py               # issued-certificate store
-│   ├── schemas.py             # Pydantic request/response models
-│   └── tests/                 # fastapi.testclient.TestClient tests
+│   └── schemas.py             # Pydantic request/response models
 │
 ├── pki/                       # MEMBER 5: instance initialization + PKI client
 │   ├── config.py              # load config/<identity>.json
 │   ├── storage.py             # local key/cert storage in data/<identity>/
 │   ├── ca_client.py           # httpx calls to the CA (/enroll, /renew, /certificate)
 │   ├── enrollment.py          # ensure_certificate: enroll or renew; renew_now for the GUI button
-│   ├── verify.py              # fetch_and_verify peer certificate (signature -> dates -> subject)
-│   └── tests/
+│   └── verify.py              # fetch_and_verify peer certificate (signature -> dates -> subject)
 │
 ├── launcher/                  # MEMBER 6: app server / control panel on :55550
 │   ├── __main__.py            # entry point (python -m launcher)
 │   ├── app.py                 # FastAPI: control-panel API, user directory, child-process lifecycle
 │   ├── registry.py            # users.json, per-user config, enrollment tokens, root-cert copy
 │   ├── processes.py           # start/stop CA and user instances, logs to data/logs/
-│   ├── static/                # index.html, launcher.css, launcher.js
-│   └── tests/
+│   └── static/                # index.html, launcher.css, launcher.js
 │
 ├── messaging/                 # MEMBER 6: user instance server, networking, GUI
 │   ├── main.py                # entry point (python -m messaging.main --id alice), started by the launcher
@@ -159,10 +153,8 @@ CryptoProject/
 │   ├── session.py             # session table: peer -> keys, kex, mode
 │   ├── schemas.py             # Pydantic request/response models
 │   ├── ui.py                  # web GUI: UIHub (state + events the page polls) and /ui/* routes
-│   ├── static/                # index.html, style.css, app.js (no build step)
-│   └── tests/
+│   └── static/                # index.html, style.css, app.js (no build step)
 │
-├── tests/                     # ALL: end-to-end test (CA + two instances)
 ├── config/                    # trusted initial configuration
 │   ├── launcher.json          # committed: app server port 55550, CA port 55551, first user port 55552
 │   ├── ca.json                # committed: CA port, cert validity; enrollment_tokens filled in by the launcher
@@ -533,12 +525,12 @@ ProjectDesc requires that **all cryptographic steps be shown in the GUI**: hands
 | Member | Owns | Folder |
 |---|---|---|
 | 1 | RSA + Diffie-Hellman (from scratch), key derivation | `rsa_dh/` |
-| 2 | AES-128 with CBC + CFB, padding, test vectors | `aes/` |
-| 3 | SHA-256 + HMAC, test vectors, compiles crypto docs | `sha256_hmac/` |
+| 2 | AES-128 with CBC + CFB, padding | `aes/` |
+| 3 | SHA-256 + HMAC, compiles crypto docs | `sha256_hmac/` |
 | 4 | CA server: root cert, CSR checks, signing, renewal, retrieval API | `ca/` (+ `common/x509_codec.py` with M5) |
 | 5 | Instance initialization + PKI client: keygen, CSR, enroll/renew, storage, peer cert verification | `pki/` (+ `common/x509_codec.py` with M4) |
 | 6 | App server (control panel, user directory, process management) + messaging server + networking: handshake, send/receive, errors, GUI | `launcher/`, `messaging/` |
-| All | Shared helpers, end-to-end test | `common/`, `tests/` |
+| All | Shared helpers | `common/` |
 
 ---
 
@@ -560,21 +552,13 @@ Users are remembered in `config/users.json` and restart with the app server. Chi
 
 To run one piece by hand while debugging, use `python -m ca.server --port 55551` or `python -m messaging.main --id alice`. The user must already exist in the control panel. A service that you start yourself shows as "Online (external)" in the control panel.
 
-Tests:
-
-```bash
-pytest                                  # everything
-pytest aes/                             # one member's tests
-pytest aes/tests/test_aes.py::test_name # a single test
-```
-
 **Failure demos for the presentation:** stop the CA from the control panel · wait for a short-lived cert to expire (renewed on the next poll) · revoke a user on the CA page (handshakes with it fail until it renews) · tamper with a cert file (signature fails) · edit ciphertext in transit (HMAC fails).
 
 ---
 
 ## 15. What the CA (Member 4) expects from the other members
 
-Member 4's code is finished and tested with the team's real RSA and SHA-256. These are the exact things the CA relies on, so nobody needs to ask. Full CA description: `Docs/CA.md`.
+Member 4's code is finished and uses the team's real RSA and SHA-256. These are the exact things the CA relies on, so nobody needs to ask. Full CA description: `Docs/CA.md`.
 
 ### Member 1: `rsa_dh/rsa.py`
 
@@ -619,5 +603,4 @@ Load `root_ca_pem` only from `config/root_ca.crt` (the hand-copied file), never 
 
 ### Everyone
 
-- Keep your tests inside your own `tests/` folder. The CA tests now run on the real RSA and SHA-256; only the CA's own key comes from a small cached pool of real 1024-bit keys to keep them fast.
 - The CA runs as its own process without a GUI, so it logs its steps (CSR checked, certificate signed, renewal) to its console, which the app server saves to `data/logs/ca.log`, instead of calling `common.steps.emit`.

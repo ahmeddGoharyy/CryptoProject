@@ -9,7 +9,6 @@ Code: `ca/` (`server.py`, `core.py`, `store.py`, `config.py`, `schemas.py`) plus
 ```bash
 python -m launcher                 # normal way: the app server starts the CA on :55551
 python -m ca.server --port 55551    # by hand, for debugging (--port defaults to config/ca.json)
-pytest ca/
 ```
 
 On the first run the CA:
@@ -72,6 +71,4 @@ The root certificate is marked `CA:TRUE` (key usage: certificate signing); issue
 
 Certificates are stored in `data/ca/issued/<identity>.crt`. Identities are limited to letters, digits, `_`, `.`, `-` (max 64, not starting with a dot) so a request can never reach other files.
 
-## Testing
-
-`ca/tests/` covers the store, the codec, root creation, enrollment, renewal and every API status code. The tests use the team's real `rsa_sign`, `rsa_verify` and `sha256`. Only key generation is shortened: `ca/tests/conftest.py` hands the CA a key from a small cached pool of real 1024-bit keys, so each test does not generate a fresh 2048-bit key. The instance side of the lifecycle is described in `Docs/PKI.md`.
+The instance side of the lifecycle is described in `Docs/PKI.md`.

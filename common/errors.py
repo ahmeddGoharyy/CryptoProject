@@ -1,25 +1,30 @@
-"""Exceptions shared across modules. Messaging maps them to HTTP codes and GUI errors."""
+# Error types shared by the modules, so each layer can tell failures apart.
 
-
+# A certificate is missing, expired, revoked, badly signed or for the wrong subject.
 class CertError(Exception):
-    """Peer certificate is missing, expired, badly signed, or for the wrong identity."""
+    pass
 
 
+# The CA cannot be reached.
 class CAUnavailableError(Exception):
-    """The CA server could not be reached."""
+    pass
 
 
+# The CA refused to issue or renew our certificate.
 class EnrollmentError(Exception):
-    """The CA rejected an enrollment or renewal request."""
+    pass
 
 
+# The peer's handshake answer did not check out (bad signature, key mismatch...).
 class HandshakeError(Exception):
-    """A DH handshake signature failed or the peer response was invalid."""
+    pass
 
 
+# The peer instance cannot be reached.
 class PeerUnavailableError(Exception):
-    """Another instance could not be reached over HTTP."""
+    pass
 
 
+# A message failed its HMAC check.
 class IntegrityError(Exception):
-    """HMAC mismatch: the message was tampered with or keys do not match."""
+    pass

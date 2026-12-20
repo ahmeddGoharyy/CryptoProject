@@ -1,9 +1,4 @@
-"""Member 6: app server (control panel) on :55550.
-
-Starts the CA (:55551) and every registered user (:55552+) as child processes, shows their live
-status with links to each GUI, and lets you add or remove users. It is also the user directory
-that instances poll (GET /api/users) to discover their peers.
-"""
+# The control panel server on :55550: starts the CA and users, shows their status, and serves the user directory.
 
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,6 +14,7 @@ from launcher import registry
 from launcher.processes import ProcessManager
 
 STATIC_DIR = Path(__file__).parent / "static"
+# How long to wait for a /health answer before calling a service offline.
 HEALTH_TIMEOUT = 0.7
 
 
@@ -27,6 +23,7 @@ class NewUser(BaseModel):
 
 
 def create_app():
+    """Build the control-panel app."""
     settings = registry.load_settings()
     procs = ProcessManager(registry.ROOT, registry.DATA_DIR / "logs")
 
@@ -44,7 +41,7 @@ def create_app():
 
     @asynccontextmanager
     async def lifespan(app):
-        """Start the CA and every registered user with the app server; stop them all on exit."""
+        """On start-up, launch the CA and every registered user; on shut-down, stop them all."""
         start_ca()
         for user in registry.list_users():
             start_user(user["name"])
@@ -63,16 +60,14 @@ def create_app():
 
     @app.get("/api/users")
     def directory():
-        """Peer directory read by every instance (on each page refresh). Also copies the CA's root
-        certificate into config/ once it exists, so instances can verify certificates."""
+        """User directory: instances read it to find each other."""
         registry.sync_root_cert()
         return {"users": [{"name": u["name"], "url": registry.base_url(u["port"])}
                           for u in registry.list_users()]}
 
     @app.get("/api/status")
     def status():
-        """Polled by the control panel every few seconds. Also copies the CA's root certificate into
-        config/ once the CA has created it (the local "trusted initial configuration" step)."""
+        """Everything the control panel shows: which services are up, their ports and recent errors."""
         registry.sync_root_cert()
         services = [{"key": "ca", "name": "Certificate Authority", "kind": "ca", "port": settings["ca_port"],
                      "health": "/health"}]
@@ -85,6 +80,7 @@ def create_app():
             except httpx.HTTPError:
                 return False
 
+        # Ask each service's /health, one after the other.
         online = [probe(s) for s in services]
 
         result = []
@@ -95,6 +91,7 @@ def create_app():
                 "kind": svc["kind"],
                 "port": svc["port"],
                 "url": registry.base_url(svc["port"]),
+                # "external" means it answers but was started by hand, not by us.
                 "process": process if process != "stopped" or not up else "external",
                 "online": up,
                 "log": procs.log_tail(svc["key"]) if process.startswith("exited") else "",
@@ -105,6 +102,7 @@ def create_app():
 
     @app.post("/api/users", status_code=201)
     def add_user(body: NewUser):
+        """Add a user and start its instance right away."""
         try:
             user = registry.add_user(body.name)
         except registry.RegistryError as exc:
@@ -114,6 +112,7 @@ def create_app():
 
     @app.delete("/api/users/{name}")
     def remove_user(name: str):
+        """Stop a user's instance and unregister it."""
         find_user(name)
         procs.stop(f"user-{name}")
         registry.remove_user(name)

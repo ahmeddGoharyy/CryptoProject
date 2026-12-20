@@ -1,8 +1,4 @@
-"""Member 2: CBC and CFB modes on top of aes_core.
-
-The iv argument of the encrypt functions is only for tests with known vectors:
-normal callers leave it out and get a fresh random IV.
-"""
+# AES-128 modes of operation: CBC (with PKCS#7 padding) and CFB-128 (no padding).
 
 import secrets
 
@@ -12,18 +8,20 @@ from common.steps import emit
 
 
 def _xor(a: bytes, b: bytes) -> bytes:
-    return bytes(x ^ y for x, y in zip(a, b))  # stops at the shorter one
+    return bytes(x ^ y for x, y in zip(a, b))
 
 
 def _check_iv(iv: bytes) -> bytes:
+    """An IV must be exactly one block (16 bytes)."""
     if len(iv) != 16:
         raise ValueError("IV must be 16 bytes")
     return iv
 
 
 def aes_cbc_encrypt(key: bytes, plaintext: bytes, iv: bytes = None):
-    """Return (iv, ciphertext)."""
+    """CBC encrypt: C_i = E(P_i XOR C_{i-1}), with C_0 = IV. Returns (iv, ciphertext)."""
     round_keys = expand_key(key)
+    # A new random IV for every message, so equal messages encrypt differently.
     iv = _check_iv(iv if iv is not None else secrets.token_bytes(16))
     data = pkcs7_pad(plaintext)
     out, prev = bytearray(), iv
@@ -35,6 +33,7 @@ def aes_cbc_encrypt(key: bytes, plaintext: bytes, iv: bytes = None):
 
 
 def aes_cbc_decrypt(key: bytes, iv: bytes, ciphertext: bytes) -> bytes:
+    """CBC decrypt: P_i = D(C_i) XOR C_{i-1}, then remove the padding."""
     round_keys = expand_key(key)
     _check_iv(iv)
     if not ciphertext or len(ciphertext) % 16:
@@ -49,19 +48,20 @@ def aes_cbc_decrypt(key: bytes, iv: bytes, ciphertext: bytes) -> bytes:
 
 
 def _cfb(key: bytes, iv: bytes, data: bytes, decrypting: bool) -> bytes:
-    """CFB-128: keystream = AES-encrypt(previous ciphertext block). Same AES direction both ways."""
+    """CFB-128: XOR the data with E(previous ciphertext block). Uses AES encryption in both directions."""
     round_keys = expand_key(key)
     out, prev = bytearray(), _check_iv(iv)
     for i in range(0, len(data), 16):
         chunk = data[i:i + 16]
-        result = _xor(chunk, encrypt_block(prev, round_keys))  # last chunk may be short: no padding
+        result = _xor(chunk, encrypt_block(prev, round_keys))
         out += result
-        prev = chunk if decrypting else result  # feedback is always the ciphertext block
+        # The feedback is always the ciphertext block.
+        prev = chunk if decrypting else result
     return bytes(out)
 
 
 def aes_cfb_encrypt(key: bytes, plaintext: bytes, iv: bytes = None):
-    """Return (iv, ciphertext). Ciphertext is as long as the plaintext."""
+    """CFB encrypt. Returns (iv, ciphertext); the ciphertext has the same length as the plaintext."""
     iv = iv if iv is not None else secrets.token_bytes(16)
     ciphertext = _cfb(key, iv, plaintext, decrypting=False)
     emit("ENCRYPT", "AES-128-CFB encrypt", f"IV = {iv.hex()[:16]}…, {len(ciphertext)} bytes ciphertext")
@@ -69,6 +69,7 @@ def aes_cfb_encrypt(key: bytes, plaintext: bytes, iv: bytes = None):
 
 
 def aes_cfb_decrypt(key: bytes, iv: bytes, ciphertext: bytes) -> bytes:
+    """CFB decrypt."""
     plaintext = _cfb(key, iv, ciphertext, decrypting=True)
     emit("DECRYPT", "AES-128-CFB decrypt", f"IV = {iv.hex()[:16]}…, {len(ciphertext)} bytes ciphertext")
     return plaintext

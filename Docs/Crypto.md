@@ -4,14 +4,14 @@ This document explains how each cryptographic algorithm in the project is implem
 
 All five primitives are written from scratch in Python. None of them uses `hashlib`, `hmac`, `cryptography` or `pycryptodome`. The only outside help is the OS random number generator (`secrets`), used for keys, IVs and nonces. `asn1crypto` only encodes and parses certificates and never signs anything.
 
-| Algorithm | Code | Owner | Standard | Tested against |
-|---|---|---|---|---|
-| SHA-256 | `sha256_hmac/sha256.py` | Member 3 | NIST FIPS 180-4 | FIPS 180-2 B.1–B.3 ("abc", 2-block message, one million "a") |
-| HMAC-SHA256 | `sha256_hmac/hmac_sha256.py` | Member 3 | RFC 2104 | RFC 4231 test cases |
-| RSA (OAEP + PKCS#1 v1.5 signatures) | `rsa_dh/rsa.py`, `rsa_dh/primes.py` | Member 1 | RFC 8017 | round trips, tamper tests |
-| Diffie-Hellman | `rsa_dh/dh.py` | Member 1 | RFC 3526 group 14 | shared-secret agreement, bad-value rejection |
-| HKDF-SHA256 | `rsa_dh/kdf.py` | Member 1 | RFC 5869 | known-output test, empty-secret rejection |
-| AES-128, CBC, CFB, PKCS#7 | `aes/aes_core.py`, `aes/modes.py`, `aes/padding.py` | Member 2 | FIPS-197, SP 800-38A | FIPS-197 App. B and C.1, SP 800-38A F.2/F.3 |
+| Algorithm | Code | Owner | Standard |
+|---|---|---|---|
+| SHA-256 | `sha256_hmac/sha256.py` | Member 3 | NIST FIPS 180-4 |
+| HMAC-SHA256 | `sha256_hmac/hmac_sha256.py` | Member 3 | RFC 2104 |
+| RSA (OAEP + PKCS#1 v1.5 signatures) | `rsa_dh/rsa.py`, `rsa_dh/primes.py` | Member 1 | RFC 8017 |
+| Diffie-Hellman | `rsa_dh/dh.py` | Member 1 | RFC 3526 group 14 |
+| HKDF-SHA256 | `rsa_dh/kdf.py` | Member 1 | RFC 5869 |
+| AES-128, CBC, CFB, PKCS#7 | `aes/aes_core.py`, `aes/modes.py`, `aes/padding.py` | Member 2 | FIPS-197, SP 800-38A |
 
 ---
 
@@ -23,7 +23,7 @@ SHA-256 turns input of any length into a fixed 32-byte digest. The rest of the s
 
 - **Preimage resistance:** given a digest, nobody can find an input that hashes to it.
 - **Second-preimage and collision resistance:** nobody can find two different inputs with the same digest. This lets a 32-byte digest stand in for a whole certificate when it is signed.
-- **Avalanche:** flipping one input bit changes about half the output bits (`test_sha256_avalanche`). Similar inputs therefore give unrelated digests.
+- **Avalanche:** flipping one input bit changes about half the output bits. Similar inputs therefore give unrelated digests.
 
 ### 1.2 Structure: Merkle-Damgård
 
@@ -50,7 +50,7 @@ The length field stops two different messages from padding to the same bytes. Fo
 - **Initial state `H0`:** the first 32 bits of the fractional parts of the square roots of the first 8 primes (2 … 19). For example, √2 = 1.4142135…, and 0.4142135… × 2³² = `0x6A09E667`.
 - **Round constants `K[0..63]`:** the first 32 bits of the fractional parts of the cube roots of the first 64 primes (2 … 311).
 
-They come from a simple public rule, so anyone can recompute them. That shows the designers could not have picked them to hide a weakness. `test_constants` checks a few of them.
+They come from a simple public rule, so anyone can recompute them. That shows the designers could not have picked them to hide a weakness.
 
 ### 1.5 Message schedule (`_schedule`)
 

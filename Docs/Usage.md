@@ -25,8 +25,6 @@ To run one piece by hand while debugging (the user must already exist):
 .venv/bin/python -m messaging.main --id alice
 ```
 
-Tests: `.venv/bin/python -m pytest` runs everything, including an end-to-end test that runs a real CA and two instances over HTTP.
-
 ## What happens when an instance starts
 
 alice's Crypto steps panel shows the following:

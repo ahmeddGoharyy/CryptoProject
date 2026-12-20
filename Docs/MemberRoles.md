@@ -1,5 +1,5 @@
 Member 1: RSA and Diffie-Hellman from scratch
-Folder: rsa_dh/ (primes.py, rsa.py, dh.py, kdf.py, tests/)
+Folder: rsa_dh/ (primes.py, rsa.py, dh.py, kdf.py)
 RSA: prime generation (Miller-Rabin test), modular inverse, fast modular exponentiation, key generation, encrypt/decrypt.
 RSA signatures: sign and verify, using Member 3's SHA-256. The CA signs certificates with these, and endpoints check them.
 Diffie-Hellman: safe prime p and generator g, private/public value generation, shared-secret computation.
@@ -8,26 +8,24 @@ Explains: the maths behind RSA and DH, and why DH needs certificates to stop a m
 
 
 Member 2: AES-128 from scratch (CBC and CFB modes)
-Folder: aes/ (aes_core.py, padding.py, modes.py, tests/)
+Folder: aes/ (aes_core.py, padding.py, modes.py)
 Core AES: S-box, key expansion, SubBytes, ShiftRows, MixColumns, AddRoundKey, and the inverse steps for decryption.
 CBC mode: random IV, PKCS#7 padding, encrypt and decrypt.
 CFB mode: a random IV and no padding needed. I've taken "CBF" to mean CFB, since that's the standard mode name.
-Test vectors: check the output against official test values from NIST FIPS-197.
 Explains: the AES rounds and how CBC and CFB differ.
 
 
 Member 3: SHA-256 from scratch
-Folder: sha256_hmac/ (sha256.py, hmac_sha256.py, tests/)
+Folder: sha256_hmac/ (sha256.py, hmac_sha256.py)
 Core SHA-256: message padding, message schedule, 64 compression rounds, round constants.
 HMAC-SHA256: used to protect message integrity in transit.
-Test vectors: check the output against known hashes such as "abc" and the empty string.
 Helps others: gives Member 1 the hash used for signing, and Member 4 the certificate fingerprints.
 Explains: how hashing works and why signatures and integrity checks need it.
 SHA-256 is the smallest of the six parts, so Member 3 should also write the crypto section of the documentation.
 
 
 Member 4: CA server
-Folder: ca/ (server.py, core.py, store.py, schemas.py, tests/), plus common/x509_codec.py shared with Member 5
+Folder: ca/ (server.py, core.py, store.py, schemas.py), plus common/x509_codec.py shared with Member 5
 First run: create the CA's RSA key pair and a self-signed root certificate, then export the root certificate so it can be installed on every instance in advance.
 HTTP API (FastAPI app, run by Uvicorn):
 POST /enroll takes a CSR and returns a signed certificate.
@@ -41,7 +39,7 @@ Explains: the PKI architecture and the CA side of the certificate lifecycle.
 
 
 Member 5: Instance initialization and certificate handling
-Folder: pki/ (config.py, storage.py, enrollment.py, verify.py, tests/), plus common/x509_codec.py shared with Member 4
+Folder: pki/ (config.py, storage.py, enrollment.py, verify.py), plus common/x509_codec.py shared with Member 4
 Startup: load the instance's settings (its identity, its port, the CA address and the trusted root certificate), then load or generate its RSA key pair. (DH key pairs are not made at startup: the handshake creates a fresh one each time, which is what gives forward secrecy; see Architecture.md section 7a.)
 Certificate check: if there's no certificate, build a CSR and enroll; if the certificate has expired, renew it.
 Local storage: keep the certificate and private key safely on the instance. The private key never leaves it.
@@ -56,7 +54,7 @@ Explains: enrollment, renewal and verification from the instance's side.
 
 
 Member 6: Messaging app server and networking
-Folders: launcher/ (app server on :55550) and messaging/ (main.py, server.py, client.py, handshake.py, session.py, schemas.py, ui.py, static/, tests/)
+Folders: launcher/ (app server on :55550) and messaging/ (main.py, server.py, client.py, handshake.py, session.py, schemas.py, ui.py, static/)
 App server (control panel) on port 55550: starts the CA (:55551) and one instance per user (:55552, :55553, …). It has an Open button for each, can add and remove users while running (writing their config and enrollment token), and serves the user directory that instances read to find their peers.
 Instance HTTP server (FastAPI, run by Uvicorn):
 /handshake runs the key exchange.
@@ -68,8 +66,7 @@ GUI: a web page served by the instance itself (http://localhost:<port>/, live up
 Explains: the full flow from handshake to a delivered message.
 
 Everyone
-Each member works only inside their own folder and keeps their tests in that folder's tests/.
+Each member works only inside their own folder.
 common/ holds the shared code (encoding helpers, error classes, the crypto-step events for the GUI, and the X.509 codec). Agree on it on day 1.
 Each member calls common.steps.emit(...) at the key cryptographic steps in their code, so the GUI can show them.
-Everyone writes the end-to-end test in tests/ together.
 See Architecture.md section 3 for the full folder layout.

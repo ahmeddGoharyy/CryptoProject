@@ -1,17 +1,14 @@
-"""Member 6: outgoing HTTP calls to peers (start handshake, send message).
-
-Each call returns (status_code, json_body). A peer that cannot be reached raises
-PeerUnavailableError; the caller decides what each status code means.
-"""
+# HTTP calls from one instance to another.
 
 import httpx
 
 from common.errors import PeerUnavailableError
 
-TIMEOUT = 30.0  # the responder fetches and verifies our certificate before answering
+TIMEOUT = 30.0
 
 
 def _post(url: str, body: dict):
+    """POST a JSON body and return (status code, JSON body). A connection failure becomes PeerUnavailableError."""
     try:
         response = httpx.post(url, json=body, timeout=TIMEOUT)
     except httpx.HTTPError as exc:
@@ -24,10 +21,12 @@ def _post(url: str, body: dict):
 
 
 def post_handshake(peer_url: str, body: dict):
+    """Send the first handshake message to the peer."""
     return _post(f"{peer_url.rstrip('/')}/handshake", body)
 
 
 def post_message(peer_url: str, body: dict):
+    """Send an encrypted message to the peer."""
     return _post(f"{peer_url.rstrip('/')}/message", body)
 
 

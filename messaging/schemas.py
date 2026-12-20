@@ -1,9 +1,5 @@
-"""Member 6: Pydantic models for /handshake and /message bodies (Architecture.md 5).
-
-Binary fields (DH values, wrapped keys, signatures, IVs, ciphertexts, tags) are base64 strings.
-`from` is a Python keyword, so the models use `from_` with alias "from".
-A body that does not fit these models is answered with 400 by the app's validation handler.
-"""
+# JSON bodies exchanged between instances (/handshake and /message). Binary values are base64 strings.
+# "from" is a Python keyword, so the models call the field from_ and map it to the JSON name "from".
 
 from typing import Literal, Optional
 
@@ -11,14 +7,14 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Kex = Literal["DH", "RSA"]
 Mode = Literal["CBC", "CFB"]
+# Allowed user names; also stops odd names from reaching file paths.
 IDENTITY = r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$"
-B64_MAX = 4096  # far above any field we send (a 2048-bit value is 344 base64 characters)
+# Upper bound on base64 fields, so a huge request is rejected early.
+B64_MAX = 4096
 
 
 class HandshakeRequest(BaseModel):
-    """DH:  {from, kex: "DH",  mode, dh_pub, signature}
-    RSA: {from, kex: "RSA", mode, wrapped_key, signature}"""
-
+    """First handshake message, sent by the initiator."""
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     from_: str = Field(alias="from", pattern=IDENTITY)
@@ -30,6 +26,7 @@ class HandshakeRequest(BaseModel):
 
     @model_validator(mode="after")
     def _key_material_matches_kex(self):
+        """DH requests carry g^a, RSA requests carry the wrapped secret, never both."""
         if self.kex == "DH" and (self.dh_pub is None or self.wrapped_key is not None):
             raise ValueError("kex DH needs dh_pub (and no wrapped_key)")
         if self.kex == "RSA" and (self.wrapped_key is None or self.dh_pub is not None):
@@ -38,6 +35,7 @@ class HandshakeRequest(BaseModel):
 
 
 class DHHandshakeResponse(BaseModel):
+    """Responder's answer for DH: its g^b and its signature."""
     model_config = ConfigDict(populate_by_name=True)
 
     from_: str = Field(alias="from")
@@ -46,6 +44,7 @@ class DHHandshakeResponse(BaseModel):
 
 
 class RSAHandshakeResponse(BaseModel):
+    """Responder's answer for RSA: an HMAC proving it got the same secret."""
     model_config = ConfigDict(populate_by_name=True)
 
     from_: str = Field(alias="from")
@@ -53,6 +52,7 @@ class RSAHandshakeResponse(BaseModel):
 
 
 class MessageRequest(BaseModel):
+    """One encrypted chat message."""
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     from_: str = Field(alias="from", pattern=IDENTITY)

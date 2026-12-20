@@ -1,19 +1,4 @@
-"""Member 4: CA FastAPI app. Run with: python -m ca.server
-
-Protocol routes (used by instances): POST /enroll, POST /renew, GET /certificate/{identity}, GET /health
-Admin page (open http://127.0.0.1:<port>/ in a browser):
-    GET  /                                            the page (ca/static/index.html)
-    GET  /admin/api/overview                          root, certificates, revocation list, settings
-    GET  /admin/api/activity?after=<id>               recent CA log events
-    POST /admin/api/certificates/{identity}/renew     new certificate for the same key, valid from now
-    POST /admin/api/certificates/{identity}/revoke    {reason}: revoke the current certificate
-    GET  /admin/api/certificates/{identity}.crt       download the PEM
-The admin routes have no login: everything runs on 127.0.0.1 for the demo. A real CA would put them
-behind authentication.
-
-The app is built by create_app(ca) so tests can hand in a CA with a temporary data folder.
-Importing this module never generates keys; only main() does.
-"""
+# The CA's HTTP server: the public API used by instances, plus the admin page and its API.
 
 import argparse
 import logging
@@ -34,19 +19,22 @@ STATIC_DIR = Path(__file__).parent / "static"
 
 
 class RevokeRequest(BaseModel):
+    """Body of the admin revoke call."""
     reason: str = "unspecified"
 
 log = logging.getLogger("ca")
 
 
 def create_app(ca: CertificateAuthority) -> FastAPI:
+    """Build the FastAPI app around a loaded CertificateAuthority."""
     app = FastAPI(title="Project CA")
 
+    # Malformed JSON gives 400 (the team's status codes), not FastAPI's default 422.
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
-        # The team agreed on 400 for malformed bodies (FastAPI's default would be 422).
         return JSONResponse(status_code=400, content={"detail": "malformed request"})
 
+    # CA errors carry their own HTTP status, plus a machine-readable reason when there is one.
     @app.exception_handler(CAError)
     async def ca_error(request: Request, exc: CAError):
         content = {"detail": exc.message}
@@ -56,24 +44,27 @@ def create_app(ca: CertificateAuthority) -> FastAPI:
 
     @app.post("/enroll", status_code=201, response_model=CertificateResponse)
     def enroll(body: CertRequest):
+        """First certificate for an identity."""
         cert = ca.issue_certificate(body.csr.encode("utf-8"), body.token)
         return CertificateResponse(certificate=cert.decode("ascii"))
 
     @app.post("/renew", status_code=200, response_model=CertificateResponse)
     def renew(body: CertRequest):
+        """New certificate after the old one expired."""
         cert = ca.renew_certificate(body.csr.encode("utf-8"), body.token)
         return CertificateResponse(certificate=cert.decode("ascii"))
 
     @app.get("/certificate/{identity}", response_model=CertificateResponse)
     def certificate(identity: str):
+        """Anyone may fetch a certificate: it is public. Instances call this before each handshake."""
         return CertificateResponse(certificate=ca.get_certificate(identity).decode("ascii"))
 
     @app.get("/health", response_model=HealthResponse)
     def health():
         return HealthResponse()
 
-    # ------------------------------------------------------------ admin page
 
+    # ---- Admin page (certificate list, renew, revoke, activity log) ----
     @app.get("/", include_in_schema=False)
     def admin_page():
         return FileResponse(STATIC_DIR / "index.html")
@@ -88,14 +79,17 @@ def create_app(ca: CertificateAuthority) -> FastAPI:
 
     @app.post("/admin/api/certificates/{identity}/renew", tags=["admin"])
     def admin_renew(identity: str):
+        """Admin "Renew": sign a fresh certificate for the same key."""
         return ca.describe(ca.reissue(identity))
 
     @app.post("/admin/api/certificates/{identity}/revoke", tags=["admin"])
     def admin_revoke(identity: str, body: RevokeRequest):
+        """Admin "Revoke": withdraw the certificate and block its key."""
         return ca.revoke(identity, body.reason)
 
     @app.get("/admin/api/certificates/{identity}.crt", tags=["admin"])
     def download(identity: str):
+        """Download a certificate as a .crt file."""
         try:
             pem = store.get_certificate(identity, ca.issued_dir)
         except KeyError:
@@ -114,6 +108,7 @@ def parse_args(argv=None) -> argparse.Namespace:
 
 
 def main(argv=None) -> None:
+    """Entry point: python -m ca.server [--port N]."""
     args = parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [CA] %(message)s")
     ca = load_or_create_ca()

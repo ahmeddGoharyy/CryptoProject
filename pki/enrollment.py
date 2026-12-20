@@ -1,20 +1,4 @@
-"""Member 5: startup certificate check: enroll if missing, renew if expired.
-
-ensure_certificate(identity):
-    1. load the RSA key pair from data/<identity>/, or generate and save one (it never leaves);
-    2. load the trusted root certificate from config/root_ca.crt;
-    3. stored certificate valid    -> use it
-       stored certificate expired  -> POST /renew with a fresh CSR
-       no (usable) certificate     -> POST /enroll with a CSR
-    4. check the certificate the CA returns (signature, dates, subject, our public key) and store it.
-
-Three small fallbacks:
-    403 "key_revoked"  the CA revoked our key: generate a new key pair and enroll
-    404 on /renew      the CA has no record of us (revoked, or its data was reset): enroll instead
-    409                the CA already holds a certificate for us (for example one renewed from the CA's
-                       admin page, or our local file was deleted): use it if it has our key, or
-                       renew it if it has expired
-"""
+# The instance's own certificate: create keys, enroll with the CA, and renew when the certificate expires or is revoked.
 
 from common import x509_codec
 from common.errors import CertError, EnrollmentError
@@ -24,11 +8,12 @@ from pki.config import load_config
 from pki.verify import load_root, short_hex, verify_certificate
 from rsa_dh.rsa import rsa_generate_keypair, rsa_verify
 
+# Possible states of the locally stored certificate.
 VALID, EXPIRED, UNUSABLE, MISSING = "VALID", "EXPIRED", "UNUSABLE", "MISSING"
 
 
 def load_or_create_keys(identity: str, bits: int = 2048):
-    """Return (pub, priv), generating and storing a new RSA key pair on first start."""
+    """Load our RSA key pair, or generate and save one on first run."""
     keys = storage.load_keypair(identity)
     if keys is not None:
         emit("KEYGEN", "RSA key pair loaded", f"data/{identity}/{identity}.key, n = {short_hex(keys[0][0])}")
@@ -41,11 +26,7 @@ def load_or_create_keys(identity: str, bits: int = 2048):
 
 
 def local_status(identity: str, pub, root: dict, now=None):
-    """Classify the stored certificate without any network call: (status, parsed or None).
-
-    UNUSABLE covers a certificate that is not ours: bad CA signature, another subject, or another
-    public key (for example after the key file was replaced).
-    """
+    """Check the stored certificate: is it ours, from our CA, and still valid?"""
     pem = storage.load_certificate(identity)
     if pem is None:
         return MISSING, None
@@ -64,7 +45,7 @@ def local_status(identity: str, pub, root: dict, now=None):
 
 
 def _accept(identity: str, cert_pem: bytes, pub, root: dict, how: str) -> dict:
-    """Check a certificate the CA handed us, then store it."""
+    """Verify a certificate the CA gave us, check it holds our key, and save it."""
     cert = verify_certificate(cert_pem, identity, root)
     if cert["rsa_pub"] != tuple(pub):
         raise EnrollmentError("the CA issued a certificate for a different public key")
@@ -76,7 +57,7 @@ def _accept(identity: str, cert_pem: bytes, pub, root: dict, how: str) -> dict:
 
 
 def rotate_key(identity: str, bits: int):
-    """Throw away a revoked key pair and certificate, and generate a fresh key pair."""
+    """Throw away a revoked key pair and make a new one."""
     storage.delete_certificate(identity)
     storage.delete_keypair(identity)
     emit("KEYGEN", "Revoked key pair discarded", f"data/{identity}/{identity}.key deleted; a new key pair is generated")
@@ -88,6 +69,7 @@ def _rejected(route: str, status: int, body: dict) -> EnrollmentError:
 
 
 def _request(route: str, config: dict, identity: str, pub, priv):
+    """Build a fresh CSR and send it to /enroll or /renew."""
     csr = x509_codec.build_csr(identity, pub, priv)
     emit("CERT", "CSR built and signed", f"CN={identity}, RSA public key n = {short_hex(pub[0])}, signed with own private key")
     call = ca_client.enroll if route == "/enroll" else ca_client.renew
@@ -97,6 +79,7 @@ def _request(route: str, config: dict, identity: str, pub, priv):
 
 
 def _certificate_pem(body: dict) -> bytes:
+    """Take the certificate out of a CA response."""
     pem = body.get("certificate")
     if not isinstance(pem, str):
         raise EnrollmentError("CA response has no certificate")
@@ -104,11 +87,7 @@ def _certificate_pem(body: dict) -> bytes:
 
 
 def ensure_certificate(identity: str) -> dict:
-    """Return a valid certificate (parsed dict plus "pem"), enrolling or renewing with the CA if needed.
-
-    Raises CAUnavailableError (CA offline), EnrollmentError (CA refused), CertError (no trusted root
-    or the CA returned a certificate that fails verification).
-    """
+    """Make sure we hold a valid certificate: reuse it, renew it or enroll, depending on the state."""
     config = load_config(identity)
     pub, priv = load_or_create_keys(identity, config["rsa_bits"])
     root = load_root(config["root_ca_cert"])
@@ -126,26 +105,26 @@ def ensure_certificate(identity: str) -> dict:
         route = "/enroll"
 
     code, body = _request(route, config, identity, pub, priv)
+    # Our key was revoked: generate a new key pair and enroll again.
     if code == 403 and body.get("reason") == "key_revoked":
         emit("CERT", "The CA refuses our key: it was revoked", ca_client.detail(body))
         pub, priv = rotate_key(identity, config["rsa_bits"])
         route = "/enroll"
         code, body = _request(route, config, identity, pub, priv)
+    # The CA has no record of us (e.g. it was reset): enroll instead.
     if code == 404 and route == "/renew":
         route = "/enroll"
         code, body = _request(route, config, identity, pub, priv)
     if code in (200, 201):
         return _accept(identity, _certificate_pem(body), pub, root, "issued" if route == "/enroll" else "renewed")
+    # The CA already holds a certificate for us.
     if code == 409:
         return _use_ca_copy(config, identity, pub, priv, root, route, body)
     raise _rejected(route, code, body)
 
 
 def _use_ca_copy(config, identity, pub, priv, root, route, refusal) -> dict:
-    """The CA answered 409: it already holds a certificate for us.
-
-    Still valid and for our key -> use it. Expired -> /renew it (our key may have changed).
-    """
+    """Handle a 409: use the CA's copy if it carries our key, otherwise renew."""
     code, body = ca_client.get_certificate(config["ca_url"], identity)
     if code == 200:
         pem = _certificate_pem(body)
@@ -164,12 +143,7 @@ def _use_ca_copy(config, identity, pub, priv, root, route, refusal) -> dict:
 
 
 def renew_now(identity: str) -> dict:
-    """Renew button in the GUI. An expired or missing certificate goes through ensure_certificate.
-
-    For a still-valid certificate the renewal request is sent anyway, so the CA's answer is shown:
-    it refuses with 409 because it renews only expired certificates (Architecture.md 4.1). If the
-    CA answers 404, our certificate was revoked: we enroll again, with a new key if the CA asks.
-    """
+    """The GUI's Renew button: ask for a new certificate even if the current one is still valid."""
     config = load_config(identity)
     keys = storage.load_keypair(identity)
     root = load_root(config["root_ca_cert"])
@@ -179,7 +153,8 @@ def renew_now(identity: str) -> dict:
     code, body = _request("/renew", config, identity, pub, priv)
     if code in (200, 201):
         return _accept(identity, _certificate_pem(body), pub, root, "renewed")
-    if code == 404 or body.get("reason") == "key_revoked":  # our certificate was revoked: start over
+    # We were revoked: start again from enrollment (with a new key if needed).
+    if code == 404 or body.get("reason") == "key_revoked":
         storage.delete_certificate(identity)
-        return ensure_certificate(identity)  # /enroll; a revoked key is replaced by a new one
+        return ensure_certificate(identity)
     raise _rejected("/renew", code, body)

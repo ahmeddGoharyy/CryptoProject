@@ -1,6 +1,8 @@
-// Member 6: SecureChat web GUI. Live state comes from /ui/events (Server-Sent Events).
+// Chat page of one instance. Polls GET /ui/state every second and shows the certificate, peers, chat and crypto steps.
+
 "use strict";
 
+// Crypto step categories, as sent by common.steps.emit on the server.
 const CATEGORIES = ["KEYGEN", "CERT", "HANDSHAKE", "ENCRYPT", "DECRYPT", "HMAC", "ERROR"];
 const CERT_STATES = {
   VALID: ["Valid", "ok"],
@@ -13,6 +15,7 @@ const FILTER_LABELS = {
   ENCRYPT: "Encrypt", DECRYPT: "Decrypt", HMAC: "HMAC", ERROR: "Errors",
 };
 const KEX_NAMES ={ DH: "Diffie-Hellman", RSA: "RSA" };
+// Short explanations shown under the key exchange and cipher mode choices.
 const HINTS = {
   DH: "Both sides create a fresh Diffie-Hellman value and sign it with their RSA key. The session keys come from the shared secret.",
   RSA: "You create the session keys and send them encrypted with the peer's RSA public key from their certificate, signed with your key.",
@@ -21,12 +24,13 @@ const HINTS = {
 };
 const STEPS_KEY = "securechat.stepsOpen";
 
+// Everything the page shows; filled from the server's snapshot and then updated by events.
 const state = {
   identity: "",
   directoryUrl: null,
   cert: { status: "NONE" },
   peers: {},
-  sessions: {},   // peer -> {kex, mode}
+  sessions: {},
   history: {},
   steps: [],
   unread: {},
@@ -58,14 +62,12 @@ function toast(title, message, error = false) {
   setTimeout(() => node.remove(), 6000);
 }
 
-// ---------------------------------------------------------------- polling the instance
-
-// Every second the page asks GET /ui/state?since=<last event id>: it gets the current certificate,
-// peers and sessions, plus the steps, messages and errors that happened since the last poll.
+// Polling: the first request asks for the full state; later ones ask only for events newer than lastId.
 const POLL_MS = 1000;
 let lastId = 0;
-let needFull = true;  // first load, or after the instance restarted
+let needFull = true;
 
+// One poll, then schedule the next one.
 async function poll() {
   try {
     const res = await fetch(needFull ? "/ui/state?full=1" : `/ui/state?since=${lastId}`);
@@ -75,8 +77,9 @@ async function poll() {
     if (needFull) {
       applySnapshot(s);
       needFull = false;
+    // Event ids went backwards: the instance restarted, so reload everything next time.
     } else if (s.last_id < lastId) {
-      needFull = true;  // the instance restarted: reload everything on the next poll
+      needFull = true;
       return;
     } else {
       for (const ev of s.events) {
@@ -94,6 +97,7 @@ async function poll() {
   }
 }
 
+// Redraw the certificate, peers and sessions only when they changed.
 function applyLive(s) {
   if (JSON.stringify(s.cert) !== JSON.stringify(state.cert)) {
     state.cert = s.cert;
@@ -106,7 +110,6 @@ function applyLive(s) {
     state.peers = s.peers;
     state.sessions = s.sessions;
     if (sel && !(sel in state.peers)) state.selected = null;
-    // e.g. the peer started the handshake: show its choice in the toggles
     if (JSON.stringify(state.sessions[sel] || null) !== selectedBefore) syncChoice();
     renderPeers();
     renderSelection();
@@ -118,6 +121,7 @@ function setConnection(up) {
   $("conn").lastElementChild.textContent = up ? "Connected" : "Instance unreachable";
 }
 
+// Full state: on first load or after a restart.
 function applySnapshot(s) {
   Object.assign(state, {
     identity: s.identity,
@@ -144,6 +148,7 @@ function applySnapshot(s) {
   renderSteps();
 }
 
+// A new chat message: show it, or count it as unread if another peer is open.
 function onMessage(msg) {
   (state.history[msg.peer] ||= []).push(msg);
   if (msg.peer === state.selected) {
@@ -153,8 +158,6 @@ function onMessage(msg) {
     renderPeers();
   }
 }
-
-// ---------------------------------------------------------------- certificate
 
 function renderCert() {
   const c = state.cert;
@@ -171,6 +174,7 @@ function setCertStatus(status) {
   $("cert-status").parentElement.classList.toggle("bad", cls === "bad");
 }
 
+// Certificate countdown, updated every second.
 function updateExpiry() {
   const c = state.cert;
   const out = $("cert-expires");
@@ -193,14 +197,14 @@ function updateExpiry() {
   setCertStatus(c.status);
 }
 
+// Renew button: the instance asks the CA for a new certificate.
 async function renewCert() {
   $("renew-btn").disabled = true;
   if (await post("/ui/renew")) toast("Certificate renewed", "A new certificate was issued by the CA.");
   $("renew-btn").disabled = false;
 }
 
-// ---------------------------------------------------------------- peers + handshake
-
+// Peer list on the left; a green dot means there is a session.
 function renderPeers() {
   const list = $("peers");
   list.replaceChildren();
@@ -234,7 +238,7 @@ function renderPeers() {
   }
 }
 
-// Show the selected peer's current session settings in the handshake toggles.
+// When a session exists, show its kex and mode in the toggles.
 function syncChoice() {
   const session = state.selected && state.sessions[state.selected];
   if (session) state.choice = { kex: session.kex, mode: session.mode };
@@ -262,6 +266,7 @@ function renderChoices() {
   $("mode-hint").textContent = HINTS[state.choice.mode];
 }
 
+// Handshake panel and message box for the selected peer.
 function renderSelection() {
   const peer = state.selected;
   const session = peer && state.sessions[peer];
@@ -285,6 +290,7 @@ function renderSelection() {
   renderChoices();
 }
 
+// Ask our instance to run the handshake with the chosen key exchange and cipher mode.
 async function startHandshake() {
   const peer = state.selected;
   if (!peer) return;
@@ -298,8 +304,6 @@ async function startHandshake() {
   btn.disabled = false;
   renderSelection();
 }
-
-// ---------------------------------------------------------------- chat
 
 function renderChat() {
   const box = $("messages");
@@ -328,6 +332,7 @@ function appendBubble(msg) {
   box.scrollTop = box.scrollHeight;
 }
 
+// POST to our instance. A 502 was already shown as an error event, so no extra pop-up then.
 async function post(path, body) {
   let res;
   try {
@@ -341,7 +346,6 @@ async function post(path, body) {
     return false;
   }
   if (res.ok) return true;
-  // 502 errors were already pushed to the page as an "error" event by the server.
   if (res.status !== 502) {
     const data = await res.json().catch(() => ({}));
     const detail = Array.isArray(data.detail) ? data.detail.map((d) => d.msg).join("; ") : data.detail;
@@ -350,6 +354,7 @@ async function post(path, body) {
   return false;
 }
 
+// Send a message; our instance encrypts it and posts it to the peer.
 async function sendMessage(event) {
   event.preventDefault();
   const input = $("msg-input");
@@ -363,8 +368,7 @@ async function sendMessage(event) {
   input.focus();
 }
 
-// ---------------------------------------------------------------- crypto steps
-
+// Show or hide the crypto steps panel and remember the choice.
 function setStepsOpen(open, remember = true) {
   state.stepsOpen = open;
   $("shell").classList.toggle("no-steps", !open);
@@ -377,7 +381,7 @@ function setStepsOpen(open, remember = true) {
   $("unseen").hidden = open || !state.unseenSteps;
   $("unseen").textContent = String(state.unseenSteps);
   if (remember) {
-    try { localStorage.setItem(STEPS_KEY, open ? "1" : "0"); } catch { /* storage unavailable */ }
+    try { localStorage.setItem(STEPS_KEY, open ? "1" : "0"); } catch {}
   }
 }
 
@@ -393,6 +397,7 @@ function renderFilters() {
   }
 }
 
+// Crypto steps panel: every key generation, certificate check, handshake step and encryption.
 function renderSteps() {
   const list = $("steps");
   list.replaceChildren();
@@ -415,6 +420,7 @@ function onStep(step) {
   }
 }
 
+// Add one step, keeping the list scrolled to the bottom if it already was.
 function appendStep(step, fresh) {
   $("step-count").textContent = String(state.steps.length);
   if (state.filter !== "ALL" && step.category !== state.filter) return;
@@ -434,8 +440,7 @@ function appendStep(step, fresh) {
   if (atBottom || !fresh) list.scrollTop = list.scrollHeight;
 }
 
-// ---------------------------------------------------------------- boot
-
+// Wire up the buttons.
 $("composer").addEventListener("submit", sendMessage);
 $("handshake-btn").addEventListener("click", startHandshake);
 $("renew-btn").addEventListener("click", renewCert);
@@ -448,8 +453,9 @@ for (const group of document.querySelectorAll(".segmented[data-group]")) {
   }
 }
 
+// Start-up.
 let savedOpen = null;
-try { savedOpen = localStorage.getItem(STEPS_KEY); } catch { /* storage unavailable */ }
+try { savedOpen = localStorage.getItem(STEPS_KEY); } catch {}
 setStepsOpen(savedOpen === null ? window.innerWidth > 1180 : savedOpen === "1", false);
 renderFilters();
 renderChat();

@@ -1,20 +1,17 @@
-"""Member 4: Pydantic request/response models for the CA API.
-
-Certificates and CSRs travel as PEM text (they are already ASCII), not base64.
-"""
+# Request and response bodies of the CA's public API.
 
 from pydantic import BaseModel
 
 
 class CertRequest(BaseModel):
-    """Body of POST /enroll and POST /renew."""
-
-    csr: str    # PEM-encoded certificate signing request
-    token: str  # enrollment token from config/ca.json
+    """Body of /enroll and /renew: a PEM CSR and the user's enrollment token."""
+    csr: str
+    token: str
 
 
 class CertificateResponse(BaseModel):
-    certificate: str  # PEM-encoded X.509 certificate
+    """A PEM certificate."""
+    certificate: str
 
 
 class HealthResponse(BaseModel):

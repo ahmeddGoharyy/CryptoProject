@@ -1,23 +1,21 @@
-"""Crypto step log. Every module reports its cryptographic steps here so the GUI can show them.
+# Crypto step reporting. Crypto code calls emit(); the instance GUI subscribes and shows each step.
 
-The GUI subscribes once (messaging/main.py: steps.subscribe(hub.step)) and receives every event.
-Categories: "KEYGEN", "CERT", "HANDSHAKE", "ENCRYPT", "DECRYPT", "HMAC", "ERROR".
-"""
-
+# Functions called for every step, e.g. the GUI's hub.step.
 _subscribers = []
 
 
 def emit(category: str, title: str, detail: str = "") -> None:
+    """Report one crypto step, e.g. emit("KEYGEN", "RSA key pair generated", "2048-bit")."""
     for callback in list(_subscribers):
         callback(category, title, detail)
 
 
 def subscribe(callback) -> None:
-    """callback(category, title, detail)."""
+    """Start receiving steps."""
     _subscribers.append(callback)
 
 
 def unsubscribe(callback) -> None:
-    """Remove a callback added with subscribe (used by tests)."""
+    """Stop receiving steps."""
     if callback in _subscribers:
         _subscribers.remove(callback)

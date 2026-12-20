@@ -1,5 +1,5 @@
+/* Styles of the control panel page. */
 :root {
-  /* palette (same as the instance GUI) */
   --bg: #EEEEEE;
   --mint: #6FCF97;
   --teal: #2FA084;
@@ -29,7 +29,6 @@ body {
 button, input { font: inherit; color: inherit; }
 code { font: 0.92em var(--mono); background: var(--bg); padding: 1px 5px; border-radius: 4px; }
 
-/* ---------- top bar ---------- */
 .topbar {
   flex: none;
   display: flex;
@@ -51,12 +50,10 @@ code { font: 0.92em var(--mono); background: var(--bg); padding: 1px 5px; border
 .conn.on i { background: var(--mint); }
 .conn.off i { background: #F28B7D; }
 
-/* ---------- layout ---------- */
 .shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 360px minmax(0, 1fr); }
 .sidebar { overflow-y: auto; background: var(--surface); border-right: 1px solid var(--border); }
 .guide { overflow-y: auto; }
 
-/* ---------- sidebar ---------- */
 .panel { padding: 20px; border-bottom: 1px solid var(--border); }
 .panel-head { display: flex; align-items: baseline; justify-content: space-between; }
 .panel h2 { margin: 0 0 12px; font-size: 13px; font-weight: 650; color: var(--deep); }
@@ -114,7 +111,6 @@ code { font: 0.92em var(--mono); background: var(--bg); padding: 1px 5px; border
 .form-error { margin: -4px 0 12px; font-size: 12px; color: var(--danger); }
 .empty { padding: 6px 0; font-size: 13px; color: var(--muted); }
 
-/* ---------- buttons ---------- */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -139,7 +135,6 @@ code { font: 0.92em var(--mono); background: var(--bg); padding: 1px 5px; border
 .btn.off, .btn:disabled { opacity: .45; pointer-events: none; }
 .btn:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 
-/* ---------- guide ---------- */
 .guide article { max-width: 760px; padding: 40px 48px 64px; }
 .guide h1 { margin: 0 0 10px; font-size: 26px; line-height: 1.25; font-weight: 700; letter-spacing: -.01em; }
 .guide h2 { margin: 36px 0 10px; font-size: 17px; font-weight: 650; }
@@ -170,7 +165,6 @@ code { font: 0.92em var(--mono); background: var(--bg); padding: 1px 5px; border
 .states dt { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .states dd { margin: 0; }
 
-/* ---------- toasts ---------- */
 .toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 10; max-width: min(360px, calc(100vw - 32px)); }
 .toast { padding: 10px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); box-shadow: 0 6px 20px rgba(0, 0, 0, .1); font-size: 13px; }
 .toast strong { display: block; color: var(--deep); }
@@ -178,7 +172,6 @@ code { font: 0.92em var(--mono); background: var(--bg); padding: 1px 5px; border
 
 @keyframes pulse { 50% { opacity: .35; } }
 
-/* ---------- small screens ---------- */
 @media (max-width: 860px) {
   body { height: auto; }
   .shell { display: block; }

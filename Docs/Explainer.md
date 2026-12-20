@@ -43,7 +43,7 @@ How each one works in short:
 - **AES-128:** 10 rounds of SubBytes, ShiftRows, MixColumns and AddRoundKey on a 16-byte block. **CBC** XORs each block with the previous ciphertext block; **CFB** encrypts the previous ciphertext block and XORs the result with the plaintext, which makes AES a stream cipher. Both start from a random 16-byte IV.
 - **SHA-256:** pad the message, then mix it 64 bytes at a time into eight 32-bit words over 64 rounds. **HMAC** = SHA-256((K⊕opad) ‖ SHA-256((K⊕ipad) ‖ message)).
 
-Details and test vectors: [Crypto.md](Crypto.md).
+Details: [Crypto.md](Crypto.md).
 
 ## 4. The flows
 

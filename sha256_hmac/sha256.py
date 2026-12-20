@@ -1,20 +1,14 @@
-"""Member 3: SHA-256 (from scratch): padding, message schedule, 64 rounds.
-
-Follows NIST FIPS 180-4, section 6.2. All arithmetic is on 32-bit words,
-so every addition is reduced with ``& MASK`` (i.e. mod 2**32).
-"""
+# SHA-256 from scratch (FIPS 180-4).
 
 MASK = 0xFFFFFFFF
 
-# Initial hash value H(0): first 32 bits of the fractional parts of the
-# square roots of the first 8 primes (2..19). FIPS 180-4, 5.3.3.
+# Initial hash value: first 32 bits of the fractional parts of the square roots of the first 8 primes.
 H0 = (
     0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A,
     0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19,
 )
 
-# Round constants K: first 32 bits of the fractional parts of the cube roots
-# of the first 64 primes (2..311). FIPS 180-4, 4.2.2.
+# Round constants: first 32 bits of the fractional parts of the cube roots of the first 64 primes.
 K = (
     0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5, 0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5,
     0xD807AA98, 0x12835B01, 0x243185BE, 0x550C7DC3, 0x72BE5D74, 0x80DEB1FE, 0x9BDC06A7, 0xC19BF174,
@@ -26,8 +20,8 @@ K = (
     0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208, 0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2,
 )
 
-BLOCK_SIZE = 64   # bytes (512 bits)
-DIGEST_SIZE = 32  # bytes (256 bits)
+BLOCK_SIZE = 64
+DIGEST_SIZE = 32
 
 
 def _rotr(x: int, n: int) -> int:
@@ -35,14 +29,13 @@ def _rotr(x: int, n: int) -> int:
     return ((x >> n) | (x << (32 - n))) & MASK
 
 
-# Logical functions, FIPS 180-4, 4.1.2
 def _ch(x: int, y: int, z: int) -> int:
-    """Choose: each bit of x picks the bit from y (1) or z (0)."""
+    """"Choose": for each bit, take y where x is 1 and z where x is 0."""
     return (x & y) ^ (~x & z)
 
 
 def _maj(x: int, y: int, z: int) -> int:
-    """Majority: each result bit is the majority of the three input bits."""
+    """"Majority": each output bit is the value held by at least two of the inputs."""
     return (x & y) ^ (x & z) ^ (y & z)
 
 
@@ -63,18 +56,14 @@ def _small_sigma1(x: int) -> int:
 
 
 def pad(data: bytes) -> bytes:
-    """Pad a message to a multiple of 64 bytes (FIPS 180-4, 5.1.1).
-
-    Append a single 1 bit (0x80), then zero bytes until the length is
-    56 mod 64, then the original length in *bits* as a 64-bit big-endian int.
-    """
+    """Append 0x80, zeros, and the message length in bits (8 bytes), to reach a multiple of 64 bytes."""
     bit_len = (len(data) * 8) & 0xFFFFFFFFFFFFFFFF
     zeros = (55 - len(data)) % BLOCK_SIZE
     return data + b"\x80" + b"\x00" * zeros + bit_len.to_bytes(8, "big")
 
 
 def _schedule(block: bytes) -> list[int]:
-    """Expand one 64-byte block into the 64-word message schedule W."""
+    """Expand one 64-byte block into the 64 message words W[0..63]."""
     w = [int.from_bytes(block[i:i + 4], "big") for i in range(0, BLOCK_SIZE, 4)]
     for t in range(16, 64):
         w.append((_small_sigma1(w[t - 2]) + w[t - 7] + _small_sigma0(w[t - 15]) + w[t - 16]) & MASK)
@@ -82,7 +71,7 @@ def _schedule(block: bytes) -> list[int]:
 
 
 def _compress(state: tuple, block: bytes) -> tuple:
-    """Run the 64 compression rounds on one block and return the new state."""
+    """Run the 64 rounds on one block and add the result to the running state."""
     w = _schedule(block)
     a, b, c, d, e, f, g, h = state
     for t in range(64):
@@ -90,12 +79,11 @@ def _compress(state: tuple, block: bytes) -> tuple:
         t2 = (_big_sigma0(a) + _maj(a, b, c)) & MASK
         h, g, f, e = g, f, e, (d + t1) & MASK
         d, c, b, a = c, b, a, (t1 + t2) & MASK
-    # Davies-Meyer feed-forward: add the block's result to the incoming state
     return tuple((x + y) & MASK for x, y in zip(state, (a, b, c, d, e, f, g, h)))
 
 
 def sha256(data: bytes) -> bytes:
-    """Return the 32-byte digest."""
+    """Return the 32-byte SHA-256 digest of data."""
     if not isinstance(data, (bytes, bytearray, memoryview)):
         raise TypeError("sha256() expects bytes")
     padded = pad(bytes(data))

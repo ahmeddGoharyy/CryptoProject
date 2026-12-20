@@ -9,11 +9,9 @@ This is a university team project: an end-to-end encrypted messaging app with a 
 - [Docs/ProjectDesc.md](Docs/ProjectDesc.md): the official requirements. Treat it as fixed and do not edit it.
 - [Docs/Architecture.md](Docs/Architecture.md): folder layout, module interfaces (§4), HTTP API and status codes (§5, §11), flows, and the GUI step-logging design (§12).
 - [Docs/MemberRoles.md](Docs/MemberRoles.md): what each of the six members owns.
-- [Docs/Crypto.md](Docs/Crypto.md): how each primitive is implemented and tested. [Docs/CA.md](Docs/CA.md) and [Docs/PKI.md](Docs/PKI.md): the certificate lifecycle from the CA's and the instance's side. [Docs/Usage.md](Docs/Usage.md): setup and message examples.
+- [Docs/Crypto.md](Docs/Crypto.md): how each primitive is implemented. [Docs/CA.md](Docs/CA.md) and [Docs/PKI.md](Docs/PKI.md): the certificate lifecycle from the CA's and the instance's side. [Docs/Usage.md](Docs/Usage.md): setup and message examples.
 
-**Implementation status.** Everything in the project description is implemented and covered by tests (`pytest`, about 200 tests in every folder, plus an end-to-end test in `tests/`). Instance code layout: `messaging/node.py` is the glue (certificate upkeep, sessions, GUI actions, peer requests); `handshake.py` holds both key exchanges; `messages.py` holds encrypt-then-MAC. `pki/verify.fetch_and_verify(identity, peer_id)` takes the caller's identity first, because the CA URL and trusted root come from that instance's config.
-
-**Testing pattern.** `pki/`, `messaging/` and `tests/` monkeypatch `pki.config.CONFIG_DIR`, `pki.storage.DATA_DIR` and `pki.verify._now` (a shared clock for expiring certificates), and use 1024-bit RSA keys (`"rsa_bits"` in the instance config, `key_bits` in `CAConfig`) for speed.
+**Implementation status.** Everything in the project description is implemented. Instance code layout: `messaging/node.py` is the glue (certificate upkeep, sessions, GUI actions, peer requests); `handshake.py` holds both key exchanges; `messages.py` holds encrypt-then-MAC. `pki/verify.fetch_and_verify(identity, peer_id)` takes the caller's identity first, because the CA URL and trusted root come from that instance's config.
 
 ## Runtime topology
 
@@ -25,14 +23,11 @@ This is a university team project: an end-to-end encrypted messaging app with a 
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # system Python lacks httpx
 .venv/bin/python -m launcher             # everything; control panel at http://127.0.0.1:55550/
 python -m messaging.main --id alice      # one instance by hand (user must already be added)
-pytest                                   # all tests
-pytest aes/                              # one member's tests
-pytest aes/tests/test_aes.py::test_name  # single test
 ```
 
 ## Layout: one top-level folder per member
 
-`rsa_dh/` (M1), `aes/` (M2), `sha256_hmac/` (M3), `ca/` (M4), `pki/` (M5), `launcher/` + `messaging/` (M6). Each folder has its own `tests/`. Shared code lives in `common/` (encoding, error classes, `steps.py` GUI events, and `x509_codec.py` shared by M4 and M5). The end-to-end test lives in `tests/`. Keep each change inside the folder of the member it belongs to. Modules call each other only through the public functions listed in Architecture.md §4.
+`rsa_dh/` (M1), `aes/` (M2), `sha256_hmac/` (M3), `ca/` (M4), `pki/` (M5), `launcher/` + `messaging/` (M6). Shared code lives in `common/` (encoding, error classes, `steps.py` GUI events, and `x509_codec.py` shared by M4 and M5). Keep each change inside the folder of the member it belongs to. Modules call each other only through the public functions listed in Architecture.md §4.
 
 Only `config/launcher.json` and `config/ca.json` are committed. Per-user configs, `users.json` and `root_ca.crt` are generated and gitignored, and so is `data/` (keys, certificates, logs). There is no static peer list.
 
@@ -53,4 +48,3 @@ Only `config/launcher.json` and `config/ca.json` are committed. Per-user configs
 - The GUI is the instance's own FastAPI app: `/` serves the page and `/ui/*` serves its API. `messaging/ui.py`'s `UIHub` holds the page state plus a numbered event list (steps, messages, errors). Update the GUI by calling `hub.step/message/error/set_session/set_cert/set_peers`. Wire crypto steps with `common.steps.subscribe(hub.step)`.
 - The CA has its own admin page at `/` (list, details, renew, revoke, revocation list, activity); its admin API is under `/admin/api/`.
 - No fake or demo data in the GUIs; panels start empty and show empty-state hints.
-- Test the APIs with `fastapi.testclient.TestClient`.

@@ -1,4 +1,4 @@
-"""Member 4: CA key pair, self-signed root certificate, CSR checks, certificate signing."""
+# The Certificate Authority: its key pair and root certificate, request checks, issuing, renewal and revocation.
 
 import json
 import logging
@@ -16,14 +16,13 @@ log = logging.getLogger("ca")
 
 
 class CAError(Exception):
-    """A request the CA refuses. `status` is the HTTP code the server answers with."""
-
+    """Base error. Each subclass maps to one HTTP status code."""
     status = 500
 
     def __init__(self, message: str, reason: str = None):
         super().__init__(message)
         self.message = message
-        self.reason = reason  # machine-readable hint for clients: "expired", "revoked", "key_revoked"
+        self.reason = reason
 
 
 class BadRequest(CAError):
@@ -54,26 +53,18 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-# RFC 5280 CRLReason names offered in the admin page.
+# Reasons offered on the revoke form (names taken from the X.509 standard).
 REVOCATION_REASONS = ("unspecified", "keyCompromise", "affiliationChanged", "superseded", "cessationOfOperation")
 
 
 def _modulus_id(rsa_pub) -> str:
-    """Identifies an RSA public key in the revocation list: SHA-256 of the modulus, hex."""
+    """Fingerprint of a public key (SHA-256 of n). Used to block a revoked key from being certified again."""
     n = rsa_pub[0]
     return sha256(n.to_bytes((n.bit_length() + 7) // 8, "big")).hex()
 
 
 class CertificateAuthority:
-    """Holds the CA key pair and root certificate and issues certificates.
-
-    `clock` is injectable so tests can move time forward to expire certificates.
-    """
-
     def __init__(self, data_dir=DEFAULT_DATA_DIR, config: CAConfig = None, clock=_utcnow, config_path=None):
-        """`config_path`: config file that is re-read on every /enroll and /renew, because the app
-        server adds enrollment tokens to config/ca.json while the CA is running. With an explicit
-        `config` object and no path (tests), the settings stay fixed."""
         self.data_dir = Path(data_dir)
         if config is None:
             config_path = config_path or DEFAULT_CONFIG_PATH
@@ -82,25 +73,26 @@ class CertificateAuthority:
         self.config_path = config_path
         self.clock = clock
         self.issued_dir = self.data_dir / "issued"
-        self.pub = None       # (n, e)
-        self.priv = None      # (p, q, d), or (n, d) from an older CA key file
-        self.root_cert = b""  # PEM
-        self.activity = []  # recent events for the admin page: [{id, time, level, message}]
+        self.pub = None
+        self.priv = None
+        self.root_cert = b""
+        # Recent events shown in the admin page's activity log.
+        self.activity = []
 
     def _note(self, level: str, message: str, *args) -> None:
-        """Log a CA event to the console and keep it for the admin page's activity list."""
+        """Log an event and add it to the activity list (last 300 kept)."""
         text = message % args if args else message
         log.log(logging.WARNING if level == "WARNING" else logging.INFO, text)
         next_id = self.activity[-1]["id"] + 1 if self.activity else 1
         self.activity.append({"id": next_id, "time": self.clock().isoformat(), "level": level, "message": text})
-        self.activity = self.activity[-300:]  # keep the most recent events only
+        self.activity = self.activity[-300:]
 
     @property
     def revoked_path(self) -> Path:
         return self.data_dir / "revoked.json"
 
     def revoked(self) -> list:
-        """Revocation list: [{identity, serial, revoked_at, reason, not_after, key_id}], oldest first."""
+        """The revocation list from data/ca/revoked.json."""
         try:
             return json.loads(self.revoked_path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -110,7 +102,6 @@ class CertificateAuthority:
         key_id = _modulus_id(rsa_pub)
         return any(entry["key_id"] == key_id for entry in self.revoked())
 
-    # ------------------------------------------------------------ root key + certificate
 
     @property
     def key_path(self) -> Path:
@@ -121,11 +112,7 @@ class CertificateAuthority:
         return self.data_dir / "root_ca.crt"
 
     def load_or_create(self) -> "CertificateAuthority":
-        """First run: generate the CA RSA key pair and a self-signed root certificate.
-
-        Later runs load the saved key. If the root certificate file was deleted it is rebuilt
-        from the same key, so a restart never changes the CA identity.
-        """
+        """First run: generate the CA key pair and self-signed root. Later runs: load them from data/ca/."""
         self.data_dir.mkdir(parents=True, exist_ok=True)
         if self.key_path.exists():
             self._load_key()
@@ -144,11 +131,12 @@ class CertificateAuthority:
         return self
 
     def _save_key(self) -> None:
+        """Save the private key; only the owner may read the file (chmod 600)."""
         p, q, d = self.priv
         e = self.pub[1]
         key = {"p": hex(p), "q": hex(q), "d": hex(d), "e": hex(e)}
         self.key_path.write_text(json.dumps(key), encoding="utf-8")
-        self.key_path.chmod(0o600)  # the CA's private key: readable by this user only
+        self.key_path.chmod(0o600)
 
     def _load_key(self) -> None:
         raw = json.loads(self.key_path.read_text(encoding="utf-8"))
@@ -161,6 +149,7 @@ class CertificateAuthority:
             self.pub, self.priv = (n, e), (n, d)
 
     def _build_root_certificate(self) -> bytes:
+        """The root certificate is signed with the CA's own key (self-signed)."""
         now = self.clock()
         tbs = x509_codec.build_tbs_certificate(
             subject=self.config.root_subject,
@@ -169,15 +158,14 @@ class CertificateAuthority:
             not_before=now,
             not_after=now + timedelta(days=self.config.root_validity_days),
             rsa_pub=self.pub,
+            # Mark it as a CA certificate.
             is_ca=True,
         )
         return x509_codec.assemble_certificate(tbs, rsa_sign(self.priv, tbs))
 
-    # ------------------------------------------------------------ checking a request
 
     def _reload_config(self) -> None:
-        """Pick up tokens added or revoked since the last request. Keeps the old settings if the
-        file cannot be read right now."""
+        """Re-read config/ca.json so users added in the control panel are picked up without a restart."""
         if self.config_path is None:
             return
         try:
@@ -186,7 +174,7 @@ class CertificateAuthority:
             log.warning("could not re-read %s (%s); using previous settings", self.config_path, exc)
 
     def _identity_for_token(self, token: str):
-        """Return the identity a token belongs to, or None. Constant-time compare per token."""
+        """Return which identity a token belongs to, or None. Uses constant-time comparison."""
         match = None
         for identity, expected in self.config.enrollment_tokens.items():
             if secrets.compare_digest(expected.encode(), token.encode()):
@@ -194,11 +182,7 @@ class CertificateAuthority:
         return match
 
     def _check_request(self, csr_pem: bytes, token: str) -> dict:
-        """Validate a CSR + token and return the parsed CSR.
-
-        Order: well-formed CSR (400), known token (401), token allows this identity (403),
-        CSR signature valid (400). Nothing is signed before all four pass.
-        """
+        """Check a CSR and token before signing anything; the first failing check decides the error."""
         self._reload_config()
         try:
             csr = x509_codec.parse_csr(csr_pem)
@@ -208,6 +192,7 @@ class CertificateAuthority:
         identity = csr["identity"]
         if not store.is_valid_identity(identity):
             raise BadRequest("CSR identity has unsupported characters")
+        # The token must be known (401) and belong to the name in the CSR (403).
         owner = self._identity_for_token(token)
         if owner is None:
             self._note("WARNING", "rejected: unknown enrollment token (CSR claims %r)", identity)
@@ -215,22 +200,25 @@ class CertificateAuthority:
         if owner != identity:
             self._note("WARNING", "rejected: token for %r used to claim identity %r", owner, identity)
             raise Forbidden(f"this token does not allow identity {identity!r}")
+        # The CSR must be signed by the private key that matches its public key (proof of possession).
         if not rsa_verify(csr["rsa_pub"], csr["tbs"], csr["signature"]):
             self._note("WARNING", "rejected: CSR signature for %r does not verify", identity)
             raise BadRequest("CSR signature is invalid")
+        # A revoked key can never be certified again.
         if self._is_key_revoked(csr["rsa_pub"]):
             self._note("WARNING", "rejected: %r asked to certify a public key that was revoked", identity)
             raise Forbidden("this public key was revoked; generate a new key pair", reason="key_revoked")
         self._note("INFO", "CSR for %r checked: token OK, signature OK", identity)
         return csr
 
-    # ------------------------------------------------------------ signing
 
     def _sign_certificate(self, identity: str, rsa_pub) -> bytes:
+        """Build, sign and store a certificate for identity's public key."""
         now = self.clock()
         tbs = x509_codec.build_tbs_certificate(
             subject=identity,
             issuer=self.config.root_subject,
+            # Random positive serial number.
             serial=secrets.randbits(63) + 1,
             not_before=now,
             not_after=now + timedelta(seconds=self.config.cert_validity_seconds),
@@ -242,17 +230,14 @@ class CertificateAuthority:
         return cert
 
     def issue_certificate(self, csr_pem: bytes, token: str) -> bytes:
-        """POST /enroll: issue the first certificate for an identity (or the next one after a revocation)."""
+        """POST /enroll. Refused with 409 if the identity already has a certificate."""
         csr = self._check_request(csr_pem, token)
         if store.has_certificate(csr["identity"], self.issued_dir):
             raise Conflict(f"{csr['identity']!r} is already enrolled; use /renew after it expires")
         return self._sign_certificate(csr["identity"], csr["rsa_pub"])
 
     def renew_certificate(self, csr_pem: bytes, token: str) -> bytes:
-        """POST /renew: issue a new certificate, only if the stored one has expired.
-
-        The CSR may carry a new public key. A still-valid certificate is refused with 409.
-        """
+        """POST /renew. Only allowed once the current certificate has expired; the CSR may carry a new key."""
         csr = self._check_request(csr_pem, token)
         identity = csr["identity"]
         try:
@@ -265,7 +250,7 @@ class CertificateAuthority:
         return self._sign_certificate(identity, csr["rsa_pub"])
 
     def get_certificate(self, identity: str) -> bytes:
-        """GET /certificate/<identity>: return the stored certificate (404 unknown, 410 expired)."""
+        """GET /certificate/<id>: 404 if unknown, 410 if expired or revoked."""
         try:
             cert_pem = store.get_certificate(identity, self.issued_dir)
         except KeyError:
@@ -276,15 +261,9 @@ class CertificateAuthority:
             raise Gone(f"certificate for {identity!r} has expired", reason="expired")
         return cert_pem
 
-    # ------------------------------------------------------------ administration (CA web page)
 
     def revoke(self, identity: str, reason: str = "unspecified") -> dict:
-        """Revoke the current certificate of `identity`.
-
-        The certificate is removed from the store and added to the revocation list, so GET
-        /certificate/<identity> answers 410 (revoked) and no peer will trust it again. Its public key
-        can never be certified again: the instance must generate a new key pair and enroll.
-        """
+        """Revoke the current certificate: archive it, add it to the revocation list, remove it from the store."""
         if reason not in REVOCATION_REASONS:
             raise BadRequest(f"unknown revocation reason {reason!r}")
         try:
@@ -310,11 +289,7 @@ class CertificateAuthority:
         return entry
 
     def reissue(self, identity: str) -> bytes:
-        """Renew from the admin page: sign a new certificate for the same public key, valid from now.
-
-        No CSR is needed because the key does not change and the CA already verified that the
-        instance holds it. The instance picks the new certificate up on its next check.
-        """
+        """Admin renewal: a new certificate for the same key, with a fresh validity period."""
         try:
             current = x509_codec.parse_certificate(store.get_certificate(identity, self.issued_dir))
         except KeyError:
@@ -323,7 +298,7 @@ class CertificateAuthority:
         return self._sign_certificate(identity, current["rsa_pub"])
 
     def describe(self, cert_pem: bytes) -> dict:
-        """Everything the admin page shows about one certificate."""
+        """Certificate details for the admin page."""
         cert = x509_codec.parse_certificate(cert_pem)
         der = x509_codec._unarmor("CERTIFICATE", cert_pem)
         now = self.clock()
@@ -342,12 +317,13 @@ class CertificateAuthority:
             "exponent": e,
             "fingerprint": sha256(der).hex(),
             "signature_algorithm": "sha256WithRSAEncryption",
+            # Re-check the signature with the CA's public key.
             "signature_ok": rsa_verify(self.pub, cert["tbs"], cert["signature"]),
             "pem": cert_pem.decode("ascii"),
         }
 
     def overview(self) -> dict:
-        """State of the whole CA for the admin page."""
+        """Everything the admin page shows, in one call."""
         self._reload_config()
         certificates = [dict(self.describe(pem), identity=identity)
                         for identity, pem in store.list_certificates(self.issued_dir).items()]
@@ -367,7 +343,7 @@ class CertificateAuthority:
 def load_or_create_ca(
     data_dir=DEFAULT_DATA_DIR, config: CAConfig = None, clock=_utcnow, config_path=None
 ) -> CertificateAuthority:
-    """Build the CA object, creating its keys and root certificate on first run."""
+    """Create the CA object and load (or generate) its key and root certificate."""
     return CertificateAuthority(data_dir, config, clock, config_path).load_or_create()
 
 

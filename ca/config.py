@@ -1,4 +1,4 @@
-"""Member 4: load the CA settings from config/ca.json."""
+# CA settings, read from config/ca.json.
 
 import json
 from dataclasses import dataclass, field
@@ -11,16 +11,18 @@ DEFAULT_DATA_DIR = PROJECT_ROOT / "data" / "ca"
 
 @dataclass(frozen=True)
 class CAConfig:
+    """Port, certificate lifetime, enrollment tokens, root name and key size."""
     port: int = 55551
     cert_validity_seconds: int = 300
-    enrollment_tokens: dict = field(default_factory=dict)  # identity -> token
+    # identity -> secret token. The launcher adds one for each new user.
+    enrollment_tokens: dict = field(default_factory=dict)
     root_subject: str = "Project Root CA"
     root_validity_days: int = 3650
     key_bits: int = 2048
 
 
 def load_config(path=None) -> CAConfig:
-    """Read the CA settings. Missing optional values fall back to the defaults above."""
+    """Read config/ca.json, filling in defaults for missing keys."""
     path = Path(path) if path else DEFAULT_CONFIG_PATH
     with open(path, encoding="utf-8") as f:
         raw = json.load(f)

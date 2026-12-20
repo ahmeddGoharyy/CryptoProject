@@ -7,7 +7,6 @@ Two or more instances exchange messages over HTTP, encrypted with AES-128 (CBC o
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m launcher        # control panel at http://127.0.0.1:55550/
-.venv/bin/python -m pytest          # all tests
 ```
 
 Add two users in the control panel, open both, run a handshake and send a message. Every key generation, certificate check, handshake step and encryption appears in each page's **Crypto steps** panel.
@@ -20,7 +19,7 @@ Add two users in the control panel, open both, run a handshake and send a messag
 | [Docs/Explainer.md](Docs/Explainer.md) | **start here**: the whole project on one page (pieces, data, crypto, flows) |
 | [Docs/Usage.md](Docs/Usage.md) | setup, and examples of sending and receiving messages |
 | [Docs/Architecture.md](Docs/Architecture.md) | components, HTTP API, handshake and message flows, error handling |
-| [Docs/Crypto.md](Docs/Crypto.md) | how each cryptographic algorithm is implemented and tested |
+| [Docs/Crypto.md](Docs/Crypto.md) | how each cryptographic algorithm is implemented |
 | [Docs/CA.md](Docs/CA.md) | the Certificate Authority: keys, API, checks, CA-side lifecycle |
 | [Docs/PKI.md](Docs/PKI.md) | the instance side: enrollment, renewal, retrieval, verification |
 | [Docs/MemberRoles.md](Docs/MemberRoles.md) | who owns what |

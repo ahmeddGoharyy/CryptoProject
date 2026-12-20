@@ -1,9 +1,4 @@
-"""Member 5: fetch a peer certificate from the CA and verify it.
-
-Checks, in this order (Architecture.md 9 and 15): CA signature (with the trusted root from
-config/root_ca.crt, never from the network) -> validity dates -> subject == expected identity.
-Any failure raises CertError and the caller aborts the handshake.
-"""
+# Certificate verification: the trusted root, and peer certificates checked in the order signature -> dates -> subject.
 
 from datetime import datetime, timezone
 
@@ -16,17 +11,18 @@ from rsa_dh.rsa import rsa_verify
 
 
 def _now() -> datetime:
-    """Current UTC time. Tests replace this to move the clock."""
+    """Current time in UTC."""
     return datetime.now(timezone.utc)
 
 
 def short_hex(n: int, digits: int = 16) -> str:
+    """Shorten a big number for display in the GUI."""
     text = f"{n:x}"
     return f"0x{text[:digits]}…" if len(text) > digits else f"0x{text}"
 
 
 def load_root(root_path) -> dict:
-    """Read and check the trusted root certificate that the app server copied into config/."""
+    """Load the trusted root from the local file copied by the launcher (never from the network)."""
     try:
         root_pem = open(root_path, "rb").read()
     except OSError:
@@ -41,24 +37,21 @@ def load_root(root_path) -> dict:
 
 
 def verify_certificate(cert_pem: bytes, expected_subject: str, root: dict, now: datetime = None) -> dict:
-    """Run the three checks on a PEM certificate and return the parsed certificate.
-
-    Each passing check is reported to the GUI; the first failing one raises CertError.
-    """
+    """Check a certificate against the root. Raises CertError at the first failed check."""
     now = now or _now()
     try:
         cert = x509_codec.parse_certificate(cert_pem)
     except ValueError as exc:
         raise CertError(f"certificate for {expected_subject} is malformed: {exc}") from None
 
-    # 1. CA signature (and the certificate must claim our root as its issuer).
+    # 1. Issued and signed by our CA.
     if cert["issuer"] != root["subject"]:
         raise CertError(f"certificate for {expected_subject} was issued by {cert['issuer']!r}, not our CA")
     if not rsa_verify(root["rsa_pub"], cert["tbs"], cert["signature"]):
         raise CertError(f"certificate for {expected_subject} has an invalid CA signature")
     emit("CERT", f"CA signature OK ({cert['subject']})", f"RSA-SHA256 verified with root CN={root['subject']}")
 
-    # 2. Validity period.
+    # 2. Inside its validity period.
     if now < cert["not_before"]:
         raise CertError(f"certificate for {expected_subject} is not valid until {cert['not_before'].isoformat()}")
     if now >= cert["not_after"]:
@@ -66,7 +59,7 @@ def verify_certificate(cert_pem: bytes, expected_subject: str, root: dict, now: 
     emit("CERT", f"Validity dates OK ({cert['subject']})",
          f"{cert['not_before'].isoformat()} → {cert['not_after'].isoformat()}")
 
-    # 3. Identity.
+    # 3. Issued to the peer we want to talk to (stops someone presenting their own valid certificate).
     if cert["subject"] != expected_subject:
         raise CertError(f"certificate subject is {cert['subject']!r}, expected {expected_subject!r}")
     emit("CERT", f"Subject matches {expected_subject}", f"CN={cert['subject']}, serial {cert['serial']}")
@@ -74,17 +67,14 @@ def verify_certificate(cert_pem: bytes, expected_subject: str, root: dict, now: 
 
 
 def fetch_and_verify(identity: str, peer_id: str):
-    """Fetch peer_id's certificate from the CA, verify it and return the peer's RSA public key (n, e).
-
-    `identity` is this instance (whose config gives the CA URL and trusted root).
-    Raises CertError on any verification failure, CAUnavailableError when the CA is offline.
-    """
+    """Get peer_id's certificate from the CA, verify it, and return the peer's RSA public key."""
     config = load_config(identity)
     root = load_root(config["root_ca_cert"])
 
     status, body = ca_client.get_certificate(config["ca_url"], peer_id)
     if status == 404:
         raise CertError(f"the CA has no certificate for {peer_id}")
+    # 410 means the CA withdrew it (revoked) or it ran out (expired).
     if status == 410:
         why = "was revoked" if body.get("reason") == "revoked" else "has expired"
         raise CertError(f"the CA reports that {peer_id}'s certificate {why}")

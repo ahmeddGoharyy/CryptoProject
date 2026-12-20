@@ -1,11 +1,4 @@
-"""Member 6: instance entry point. Run with: python -m messaging.main --id alice
-
-Usually started by the app server (python -m launcher), which writes config/<id>.json first.
-Startup: load config -> build the Node, server app and web GUI -> first certificate check (enroll on
-first start) -> uvicorn on the configured port (GUI at http://127.0.0.1:<port>/).
-After that the open page polls /ui/state every second, which also refreshes the peer list and
-renews the certificate when it expires (Node.refresh).
-"""
+# Entry point of one user instance: python -m messaging.main --id alice
 
 import argparse
 
@@ -20,6 +13,7 @@ from pki.config import load_config as load_pki_config
 
 
 def load_config(identity):
+    """Load this user's config, or stop with a readable message."""
     try:
         return load_pki_config(identity)
     except ConfigError as exc:
@@ -33,9 +27,11 @@ def main():
 
     config = load_config(args.id)
     hub = UIHub(args.id, config["port"], directory_url=config.get("directory_url"))
+    # Every crypto step reported with emit() shows up in this instance's GUI.
     steps.subscribe(hub.step)
 
     node = Node(args.id, hub, directory_url=config.get("directory_url"))
+    # Buttons in the GUI call these Node methods.
     hub.on_handshake = node.start_handshake
     hub.on_send = node.send
     hub.on_renew = node.renew
@@ -44,7 +40,8 @@ def main():
     app = create_app(args.id, node)
     mount_ui(app, hub)
 
-    node.refresh()  # first enrollment now; if the CA is not up yet, the page's polls retry
+    # Get a certificate before serving requests.
+    node.refresh()
     uvicorn.run(app, host="127.0.0.1", port=config["port"], log_level="warning")
 
 

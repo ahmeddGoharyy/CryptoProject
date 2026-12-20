@@ -1,12 +1,5 @@
-"""X.509 certificate and CSR encoding/parsing (Members 4 + 5).
-
-A standard library (asn1crypto) is used here for ASN.1/PEM encoding only. Signatures are always
-produced and checked with our own rsa_dh.rsa + sha256_hmac.sha256; nothing in this file signs
-by itself. Member 4 wrote parse_csr and the certificate functions; Member 5 writes build_csr.
-The data shapes are fixed in Docs/Architecture.md section 4.1.
-
-All parse_* functions raise ValueError on input that is not a well-formed CSR/certificate.
-"""
+# Encode and parse X.509 certificates and CSRs with asn1crypto. This module only builds and reads bytes;
+# every signature is made and checked with our own rsa_sign / rsa_verify.
 
 from datetime import datetime, timezone
 
@@ -15,10 +8,12 @@ from asn1crypto import keys as asn1_keys
 from asn1crypto import pem as asn1_pem
 from asn1crypto import x509 as asn1_x509
 
+# Algorithm identifier written into CSRs and certificates: RSA with SHA-256.
 _SIG_ALGORITHM = {"algorithm": "sha256_rsa", "parameters": None}
 
 
 def _public_key_info(rsa_pub) -> asn1_keys.PublicKeyInfo:
+    """Wrap an RSA public key (n, e) in the X.509 SubjectPublicKeyInfo structure."""
     n, e = rsa_pub
     return asn1_keys.PublicKeyInfo(
         {
@@ -29,6 +24,7 @@ def _public_key_info(rsa_pub) -> asn1_keys.PublicKeyInfo:
 
 
 def _rsa_pub_from_info(info) -> tuple:
+    """Read (n, e) back out of a SubjectPublicKeyInfo."""
     if info["algorithm"]["algorithm"].native != "rsa":
         raise ValueError("public key is not an RSA key")
     key = info["public_key"].parsed
@@ -36,6 +32,7 @@ def _rsa_pub_from_info(info) -> tuple:
 
 
 def _common_name(name: asn1_x509.Name) -> str:
+    """Return the CN (common name) of an X.509 name; we store the identity there."""
     try:
         return name.native["common_name"]
     except (KeyError, TypeError):
@@ -43,16 +40,19 @@ def _common_name(name: asn1_x509.Name) -> str:
 
 
 def _to_utc(value: datetime) -> datetime:
+    """Validity times are stored in UTC, to the second."""
     if value.tzinfo is None:
         raise ValueError("datetime must be timezone-aware (UTC)")
     return value.astimezone(timezone.utc).replace(microsecond=0)
 
 
 def _armor(label: str, der: bytes) -> bytes:
+    """DER bytes to PEM text ("-----BEGIN ...-----")."""
     return asn1_pem.armor(label, der)
 
 
 def _unarmor(label: str, data: bytes) -> bytes:
+    """PEM text back to DER bytes, checking the label."""
     try:
         found, _, der = asn1_pem.unarmor(data)
     except (ValueError, TypeError):
@@ -62,20 +62,9 @@ def _unarmor(label: str, data: bytes) -> bytes:
     return der
 
 
-# ---------------------------------------------------------------- CSR
-
-
 def build_csr(identity: str, rsa_pub, rsa_priv) -> bytes:
-    """Member 5 implements this. Build a PEM CSR for `identity`, signed with our own rsa_sign.
-
-    Contract (Docs/Architecture.md 4.1):
-      * subject is CN=<identity>; the public key is the RSA key (n, e) in SubjectPublicKeyInfo;
-      * `signature = rsa_sign(rsa_priv, tbs)` where tbs is the DER of the CertificationRequestInfo;
-      * signature algorithm sha256WithRSAEncryption; return PEM bytes labelled
-        "CERTIFICATE REQUEST".
-    The CA's parse_csr (below) reads exactly this shape.
-    """
-    from rsa_dh.rsa import rsa_sign  # our own RSA; imported here so parsing never needs it
+    """Build a CSR for `identity`: the public key plus the name, signed with our private key (proof of possession)."""
+    from rsa_dh.rsa import rsa_sign
 
     info = asn1_csr.CertificationRequestInfo(
         {
@@ -85,6 +74,7 @@ def build_csr(identity: str, rsa_pub, rsa_priv) -> bytes:
             "attributes": [],
         }
     )
+    # The signature covers the DER encoding of the request info.
     tbs = info.dump()
     request = asn1_csr.CertificationRequest(
         {
@@ -97,7 +87,7 @@ def build_csr(identity: str, rsa_pub, rsa_priv) -> bytes:
 
 
 def parse_csr(csr_pem: bytes) -> dict:
-    """Return {"identity", "rsa_pub", "tbs", "signature"}. The caller verifies the signature."""
+    """Parse a PEM CSR into identity, public key, signed bytes and signature. Raises ValueError on garbage."""
     try:
         request = asn1_csr.CertificationRequest.load(_unarmor("CERTIFICATE REQUEST", csr_pem))
         info = request["certification_request_info"]
@@ -109,22 +99,15 @@ def parse_csr(csr_pem: bytes) -> dict:
         }
     except ValueError:
         raise
-    except Exception as exc:  # asn1crypto raises assorted errors on garbage input
+    except Exception as exc:
         raise ValueError(f"malformed CSR: {exc}") from None
-
-
-# ---------------------------------------------------------------- certificate
 
 
 def build_tbs_certificate(
     subject: str, issuer: str, serial: int, not_before, not_after, rsa_pub, is_ca: bool = False
 ) -> bytes:
-    """DER bytes of the to-be-signed certificate body. The CA signs these exact bytes.
-
-    `is_ca=True` (the root certificate only) adds BasicConstraints CA:TRUE and the key-usage bits to
-    sign certificates, so standard tools such as OpenSSL accept it as a trust anchor. Other
-    certificates get CA:FALSE and digitalSignature.
-    """
+    # The root may sign certificates (CA:TRUE); user certificates may only sign data (CA:FALSE).
+    """Build the to-be-signed part of a certificate. The CA signs exactly these DER bytes."""
     if is_ca:
         usage = asn1_x509.KeyUsage({"key_cert_sign", "crl_sign"})
     else:
@@ -152,7 +135,7 @@ def build_tbs_certificate(
 
 
 def assemble_certificate(tbs: bytes, signature: bytes) -> bytes:
-    """Attach `signature` (made over `tbs`) and return the PEM certificate."""
+    """Join the signed body and the CA's signature into a PEM certificate."""
     certificate = asn1_x509.Certificate(
         {
             "tbs_certificate": asn1_x509.TbsCertificate.load(tbs),
@@ -164,7 +147,7 @@ def assemble_certificate(tbs: bytes, signature: bytes) -> bytes:
 
 
 def parse_certificate(cert_pem: bytes) -> dict:
-    """Return subject, issuer, serial, not_before, not_after, rsa_pub, tbs, signature."""
+    """Parse a PEM certificate into a dict of its fields. Raises ValueError on garbage."""
     try:
         certificate = asn1_x509.Certificate.load(_unarmor("CERTIFICATE", cert_pem))
         tbs = certificate["tbs_certificate"]

@@ -1,4 +1,4 @@
-"""Member 6: app server entry point. Run with: python -m launcher"""
+# Entry point of the whole app: python -m launcher starts the control panel, which starts the CA and the users.
 
 import sys
 
@@ -7,6 +7,7 @@ try:
 
     from launcher.app import create_app
     from launcher.registry import load_settings
+# Give a clear hint when the program is run without the project's virtualenv.
 except ModuleNotFoundError as exc:
     sys.exit(f"Missing dependency: {exc.name}\n"
              "Run with the project virtualenv:  .venv/bin/python -m launcher\n"

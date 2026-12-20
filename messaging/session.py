@@ -1,27 +1,26 @@
-"""Member 6: session table: peer_id -> Session(kex, mode, aes_key, hmac_key).
-
-kex and mode are chosen by the handshake initiator and fixed for the session (Architecture.md 7).
-A new handshake with the same peer replaces the old session.
-"""
+# Session keys agreed in a handshake. Kept in memory only: they are gone when the instance restarts.
 
 from dataclasses import dataclass
 
 
 class NoSessionError(Exception):
-    """No handshake has been done with this peer (HTTP 409: the sender should redo the handshake)."""
+    """Sending or receiving without a session (answered with 409)."""
+    pass
 
 
 @dataclass(frozen=True)
 class Session:
+    """Everything one side needs to talk to a peer: the chosen kex and mode and the two session keys."""
     peer: str
-    kex: str         # "DH" | "RSA"
-    mode: str        # "CBC" | "CFB"
-    aes_key: bytes   # 16 bytes
-    hmac_key: bytes  # 32 bytes
+    kex: str
+    mode: str
+    aes_key: bytes
+    hmac_key: bytes
     initiator: bool
 
 
 class SessionTable:
+    """Current sessions, one per peer."""
     def __init__(self):
         self.sessions = {}
 

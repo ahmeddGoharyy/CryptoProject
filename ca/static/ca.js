@@ -1,21 +1,21 @@
-// Certificate authority admin page. Polls the CA's own admin API; no build step.
+// CA admin page: certificate list with details, renew and revoke, the revocation list, and the activity log.
+// Polls the CA's admin API (overview every 3 s, activity every 2 s).
 
 const $ = (id) => document.getElementById(id);
 const OVERVIEW_MS = 3000;
 const ACTIVITY_MS = 2000;
 
+// Page state: the last overview, the table filter and search, and the dialog in progress.
 const state = {
-  data: null,          // last /admin/api/overview
-  fetchedAt: 0,        // Date.now() when it arrived (for live countdowns)
+  data: null,
+  fetchedAt: 0,
   lastJson: "",
   filter: "all",
   search: "",
   lastEvent: 0,
-  flash: new Set(),    // identities to highlight after an action
+  flash: new Set(),
   revoking: null,
 };
-
-// ---------------------------------------------------------------- helpers
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -28,6 +28,7 @@ function shortHex(hex, n = 16) {
   return hex.length > n ? `${hex.slice(0, n)}…` : hex;
 }
 
+// Show the start of a SHA-256 fingerprint as aa:bb:cc...
 function fingerprint(hex) {
   return hex.slice(0, 16).match(/../g).join(":") + "…";
 }
@@ -37,6 +38,7 @@ function when(iso) {
   return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
+// Format seconds as d/h, h:mm or m:ss.
 function duration(seconds) {
   const s = Math.abs(seconds);
   if (s >= 86400) return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
@@ -44,6 +46,7 @@ function duration(seconds) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+// Seconds until expiry, counted down locally between polls.
 function secondsLeft(cert) {
   return cert.seconds_left - Math.floor((Date.now() - state.fetchedAt) / 1000);
 }
@@ -55,6 +58,7 @@ function toast(title, message, error = false) {
   setTimeout(() => node.remove(), 6000);
 }
 
+// Call the admin API and turn an error answer into an Error.
 async function api(path, options = {}) {
   const res = await fetch(path, { headers: { "content-type": "application/json" }, ...options });
   const body = await res.json().catch(() => ({}));
@@ -67,8 +71,7 @@ function setConn(ok) {
   $("conn").lastElementChild.textContent = ok ? "CA online" : "CA offline";
 }
 
-// ---------------------------------------------------------------- overview
-
+// Fetch the overview and redraw only if something besides the countdowns changed.
 async function refresh() {
   try {
     const data = await api("/admin/api/overview");
@@ -87,6 +90,7 @@ async function refresh() {
   }
 }
 
+// Summary numbers, root card, certificate table and revocation list.
 function render() {
   const d = state.data;
   const valid = d.certificates.filter((c) => c.status === "valid").length;
@@ -112,6 +116,7 @@ function kvItems(target, pairs) {
   }
 }
 
+// The root certificate card. Its self-signature is checked by the server.
 function renderRoot(root) {
   kvItems($("root-kv"), [
     ["Subject", `CN=${root.subject}`],
@@ -125,12 +130,14 @@ function renderRoot(root) {
   ]);
 }
 
+// Certificates that match the status filter and the search box.
 function visibleCerts() {
   const q = state.search.trim().toLowerCase();
   return state.data.certificates.filter((c) =>
     (state.filter === "all" || c.status === state.filter) && (!q || c.identity.toLowerCase().includes(q)));
 }
 
+// The certificate table with Details, Renew, download and Revoke buttons.
 function renderCerts() {
   const rows = $("cert-rows");
   rows.replaceChildren();
@@ -188,6 +195,7 @@ function renderCerts() {
     ? `Authorized but not enrolled yet: ${waiting.join(", ")}.` : "";
 }
 
+// Update the "expires in" column every second.
 function tick() {
   if (!state.data) return;
   for (const c of state.data.certificates) {
@@ -200,6 +208,7 @@ function tick() {
   }
 }
 
+// The revocation list (newest first).
 function renderRevoked(list) {
   const rows = $("revoked-rows");
   rows.replaceChildren();
@@ -213,8 +222,7 @@ function renderRevoked(list) {
   $("revoked-count").textContent = list.length ? `${list.length} entr${list.length === 1 ? "y" : "ies"}` : "";
 }
 
-// ---------------------------------------------------------------- actions
-
+// Details dialog with every field of a certificate and its PEM text.
 function showDetails(c) {
   $("details-title").textContent = c.identity ? `Certificate of ${c.identity}` : "Root certificate";
   kvItems($("details-kv"), [
@@ -233,6 +241,7 @@ function showDetails(c) {
   $("details").showModal();
 }
 
+// Admin renew: the CA signs a new certificate for the same key.
 async function renewCert(identity, button) {
   button.disabled = true;
   try {
@@ -247,6 +256,7 @@ async function renewCert(identity, button) {
   }
 }
 
+// Open the revoke dialog to pick a reason.
 function askRevoke(identity) {
   state.revoking = identity;
   $("revoke-name").textContent = identity;
@@ -255,6 +265,7 @@ function askRevoke(identity) {
   $("revoke").showModal();
 }
 
+// When the dialog closes with "confirm", revoke the certificate.
 $("revoke").addEventListener("close", async () => {
   const identity = state.revoking;
   state.revoking = null;
@@ -289,8 +300,7 @@ $("filters").addEventListener("click", (e) => {
   if (state.data) { renderCerts(); tick(); }
 });
 
-// ---------------------------------------------------------------- activity
-
+// Fetch new activity log entries (only those after the last one we have).
 async function pollActivity() {
   try {
     const { events } = await api(`/admin/api/activity?after=${state.lastEvent}`);
@@ -306,7 +316,6 @@ async function pollActivity() {
     while (list.children.length > 200) list.lastElementChild.remove();
     $("events-empty").hidden = list.children.length > 0;
   } catch {
-    /* shown by the connection indicator */
   }
 }
 
