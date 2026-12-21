@@ -41,7 +41,7 @@ def aes_cbc_encrypt(key: bytes, plaintext: bytes, iv: bytes = None):
         block = data[i:i + 16]
         encrypted = encrypt_block(xor_bytes(block, previous), round_keys)
         ciphertext = ciphertext + encrypted
-        previous = encrypted             # the next block is chained to this ciphertext block
+        previous = encrypted
 
     emit("ENCRYPT", "AES-128-CBC encrypt", f"{len(ciphertext)} bytes ciphertext", {"IV": iv, "Ciphertext": ciphertext})
     return iv, ciphertext
@@ -59,7 +59,7 @@ def aes_cbc_decrypt(key: bytes, iv: bytes, ciphertext: bytes) -> bytes:
     for i in range(0, len(ciphertext), 16):
         block = ciphertext[i:i + 16]
         padded = padded + xor_bytes(decrypt_block(block, round_keys), previous)
-        previous = block                 # keep this ciphertext block for the next one
+        previous = block
 
     emit("DECRYPT", "AES-128-CBC decrypt", f"{len(ciphertext)} bytes ciphertext", {"IV": iv, "Ciphertext": ciphertext})
     return pkcs7_unpad(padded)
@@ -79,11 +79,11 @@ def aes_cfb_encrypt(key: bytes, plaintext: bytes, iv: bytes = None):
     ciphertext = b""
     previous = iv
     for i in range(0, len(plaintext), 16):
-        chunk = plaintext[i:i + 16]                     # the last chunk may be shorter than 16
+        chunk = plaintext[i:i + 16]
         keystream = encrypt_block(previous, round_keys)
         cipher_chunk = xor_bytes(chunk, keystream)
         ciphertext = ciphertext + cipher_chunk
-        previous = cipher_chunk                         # the feedback is the ciphertext block
+        previous = cipher_chunk
 
     emit("ENCRYPT", "AES-128-CFB encrypt", f"{len(ciphertext)} bytes ciphertext", {"IV": iv, "Ciphertext": ciphertext})
     return iv, ciphertext
@@ -98,9 +98,9 @@ def aes_cfb_decrypt(key: bytes, iv: bytes, ciphertext: bytes) -> bytes:
     previous = iv
     for i in range(0, len(ciphertext), 16):
         chunk = ciphertext[i:i + 16]
-        keystream = encrypt_block(previous, round_keys)  # encrypt, not decrypt: the same keystream as the sender
+        keystream = encrypt_block(previous, round_keys)
         plaintext = plaintext + xor_bytes(chunk, keystream)
-        previous = chunk                                 # the feedback is the ciphertext block
+        previous = chunk
 
     emit("DECRYPT", "AES-128-CFB decrypt", f"{len(ciphertext)} bytes ciphertext", {"IV": iv, "Ciphertext": ciphertext})
     return plaintext

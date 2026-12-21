@@ -7,9 +7,9 @@
 
 def xtime(a: int) -> int:
     """Multiply a byte by 2 in GF(2^8)."""
-    a = a << 1          # shift left = multiply by 2
-    if a & 0x100:       # did the result grow to 9 bits?
-        a = a ^ 0x11B   # yes: XOR with the AES polynomial x^8 + x^4 + x^3 + x + 1 to get back to 8 bits
+    a = a << 1
+    if a & 0x100:
+        a = a ^ 0x11B
     return a
 
 
@@ -17,10 +17,10 @@ def gmul(a: int, b: int) -> int:
     """Multiply two bytes in GF(2^8) with shift-and-add."""
     result = 0
     while b > 0:
-        if b & 1:                   # is the lowest bit of b a 1?
-            result = result ^ a     # then add the current a
-        a = xtime(a)                # a, 2a, 4a, 8a, ...
-        b = b >> 1                  # move on to the next bit of b
+        if b & 1:
+            result = result ^ a
+        a = xtime(a)
+        b = b >> 1
     return result
 
 
@@ -69,15 +69,15 @@ def expand_key(key: bytes) -> list:
 
     rcon = 1
     for i in range(4, 44):
-        prev_word = words[i - 1]     # the word just before
-        back4_word = words[i - 4]    # the word 4 places back
+        prev_word = words[i - 1]
+        back4_word = words[i - 4]
 
         # Every 4th word: rotate, substitute through the S-box, and add the round constant.
         if i % 4 == 0:
             rotated = [prev_word[1], prev_word[2], prev_word[3], prev_word[0]]
             prev_word = [SBOX[rotated[0]], SBOX[rotated[1]], SBOX[rotated[2]], SBOX[rotated[3]]]
             prev_word[0] = prev_word[0] ^ rcon
-            rcon = xtime(rcon)       # 01, 02, 04, 08, 10, 20, 40, 80, 1B, 36
+            rcon = xtime(rcon)
 
         new_word = []
         for k in range(4):
@@ -142,7 +142,7 @@ def mix_columns(state: list) -> list:
     new_state = []
     for c in range(4):
         a0, a1, a2, a3 = state[4 * c], state[4 * c + 1], state[4 * c + 2], state[4 * c + 3]
-        new_state.append(gmul(a0, 2) ^ gmul(a1, 3) ^ a2 ^ a3)    # times 1 is the byte itself
+        new_state.append(gmul(a0, 2) ^ gmul(a1, 3) ^ a2 ^ a3)
         new_state.append(a0 ^ gmul(a1, 2) ^ gmul(a2, 3) ^ a3)
         new_state.append(a0 ^ a1 ^ gmul(a2, 2) ^ gmul(a3, 3))
         new_state.append(gmul(a0, 3) ^ a1 ^ a2 ^ gmul(a3, 2))
