@@ -1,5 +1,3 @@
-# AES-128 modes of operation: CBC (with PKCS#7 padding) and CFB-128 (no padding).
-
 import secrets
 
 from aes.aes_core import decrypt_block, encrypt_block, expand_key
@@ -28,8 +26,6 @@ def aes_cbc_encrypt(key: bytes, plaintext: bytes, iv: bytes = None):
     """CBC encrypt: C_i = E(P_i XOR C_{i-1}), with C_0 = IV. Returns (iv, ciphertext)."""
     round_keys = expand_key(key)
 
-    # A new random IV for every message, so equal messages encrypt differently.
-    # (Only tests pass their own iv, to compare with the NIST examples.)
     if iv is None:
         iv = secrets.token_bytes(16)
     check_iv(iv)
@@ -66,8 +62,6 @@ def aes_cbc_decrypt(key: bytes, iv: bytes, ciphertext: bytes) -> bytes:
 
 
 # ---------- CFB ----------
-# CFB-128: the data is XORed with E(previous ciphertext block), so no padding is needed
-# and both directions use AES encryption, never decrypt_block.
 
 def aes_cfb_encrypt(key: bytes, plaintext: bytes, iv: bytes = None):
     """CFB encrypt. Returns (iv, ciphertext); the ciphertext has the same length as the plaintext."""

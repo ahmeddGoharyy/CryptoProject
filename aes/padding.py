@@ -1,5 +1,3 @@
-# PKCS#7 padding: add n bytes of value n so the length becomes a multiple of the block size.
-
 def pkcs7_pad(data: bytes, block_size: int = 16) -> bytes:
     """Always adds 1 to 16 bytes (a full block if the data already fits)."""
     pad_len = block_size - (len(data) % block_size)

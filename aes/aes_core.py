@@ -1,8 +1,3 @@
-# AES-128 block cipher from scratch (FIPS-197): S-boxes, key expansion, and the encrypt/decrypt rounds.
-# The 16 bytes of a block are kept in a list called the state: a 4x4 grid stored column by column,
-# so the byte at (row r, column c) is state[r + 4 * c].
-
-
 # ---------- Byte math in GF(2^8): adding is XOR ----------
 
 def xtime(a: int) -> int:
@@ -35,17 +30,14 @@ def build_sboxes():
     """Compute the S-box: multiplicative inverse in GF(2^8) followed by an affine transform."""
     sbox = [0] * 256
     for x in range(256):
-        # Step 1: find the inverse of x (the y with x * y = 1). 0 has no inverse, so it stays 0.
         inverse = 0
         for y in range(1, 256):
             if gmul(x, y) == 1:
                 inverse = y
                 break
-        # Step 2: affine transform: XOR with four rotated copies of itself, then XOR 0x63.
         sbox[x] = (inverse ^ rotate_left_8(inverse, 1) ^ rotate_left_8(inverse, 2)
                    ^ rotate_left_8(inverse, 3) ^ rotate_left_8(inverse, 4) ^ 0x63)
 
-    # The inverse S-box undoes the S-box: if sbox[x] = y, then inv_sbox[y] = x.
     inv_sbox = [0] * 256
     for x in range(256):
         inv_sbox[sbox[x]] = x
@@ -62,7 +54,6 @@ def expand_key(key: bytes) -> list:
     if len(key) != 16:
         raise ValueError("AES-128 key must be 16 bytes")
 
-    # The first 4 words are the key itself.
     words = []
     for i in range(0, 16, 4):
         words.append([key[i], key[i + 1], key[i + 2], key[i + 3]])
@@ -72,7 +63,6 @@ def expand_key(key: bytes) -> list:
         prev_word = words[i - 1]
         back4_word = words[i - 4]
 
-        # Every 4th word: rotate, substitute through the S-box, and add the round constant.
         if i % 4 == 0:
             rotated = [prev_word[1], prev_word[2], prev_word[3], prev_word[0]]
             prev_word = [SBOX[rotated[0]], SBOX[rotated[1]], SBOX[rotated[2]], SBOX[rotated[3]]]
@@ -84,7 +74,6 @@ def expand_key(key: bytes) -> list:
             new_word.append(back4_word[k] ^ prev_word[k])
         words.append(new_word)
 
-    # Group every 4 words into one 16-byte round key.
     round_keys = []
     for r in range(11):
         round_keys.append(words[4 * r] + words[4 * r + 1] + words[4 * r + 2] + words[4 * r + 3])
@@ -170,14 +159,12 @@ def encrypt_block(block: bytes, round_keys) -> bytes:
     state = list(block)
     state = add_round_key(state, round_keys[0])
 
-    # Rounds 1 to 9 use all four steps.
     for rnd in range(1, 10):
         state = sub_bytes(state)
         state = shift_rows(state)
         state = mix_columns(state)
         state = add_round_key(state, round_keys[rnd])
 
-    # The last round (10) skips MixColumns.
     state = sub_bytes(state)
     state = shift_rows(state)
     state = add_round_key(state, round_keys[10])
@@ -191,14 +178,12 @@ def decrypt_block(block: bytes, round_keys) -> bytes:
     state = list(block)
     state = add_round_key(state, round_keys[10])
 
-    # Rounds 9 down to 1.
     for rnd in range(9, 0, -1):
         state = inv_shift_rows(state)
         state = inv_sub_bytes(state)
         state = add_round_key(state, round_keys[rnd])
         state = inv_mix_columns(state)
 
-    # The last step has no InvMixColumns, mirroring encryption's last round.
     state = inv_shift_rows(state)
     state = inv_sub_bytes(state)
     state = add_round_key(state, round_keys[0])
