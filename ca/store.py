@@ -1,5 +1,3 @@
-# Issued certificates on disk: one file per identity in data/ca/issued/<identity>.crt.
-
 import re
 from pathlib import Path
 
@@ -7,15 +5,16 @@ from ca.config import DEFAULT_DATA_DIR
 
 DEFAULT_ISSUED_DIR = DEFAULT_DATA_DIR / "issued"
 
-# Letters, digits, '_', '.', '-'; at most 64 characters and no leading dot, so a name can never point outside the folder.
+# The name rule. ^ start. First character: a letter or digit (so no leading dot). Then 0 to 63 more characters from letters, digits, _, ., -. $ end. Total at most 64.
 _IDENTITY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+# Prevent Path Traversal
 
 
+# Returns True only if the name is a string and matches the rule. fullmatch means the whole name must match.
 def is_valid_identity(identity: str) -> bool:
-    """True if the name is safe to use as a file name."""
     return isinstance(identity, str) and _IDENTITY_RE.fullmatch(identity) is not None
 
-
+# Builds File Path
 def _path_for(identity: str, base_dir) -> Path:
     if not is_valid_identity(identity):
         raise ValueError(f"invalid identity: {identity!r}")
@@ -23,14 +22,12 @@ def _path_for(identity: str, base_dir) -> Path:
 
 
 def save_certificate(identity: str, cert_pem: bytes, base_dir=DEFAULT_ISSUED_DIR) -> None:
-    """Store (or replace) the current certificate of an identity."""
     path = _path_for(identity, base_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(cert_pem)
 
-
+# Returns the stored certificate. A bad name → KeyError. A missing file → KeyError too. So the caller sees one kind of error: "not found".
 def get_certificate(identity: str, base_dir=DEFAULT_ISSUED_DIR) -> bytes:
-    """Return the stored PEM certificate. Raises KeyError if there is none."""
     try:
         path = _path_for(identity, base_dir)
     except ValueError:
@@ -40,9 +37,8 @@ def get_certificate(identity: str, base_dir=DEFAULT_ISSUED_DIR) -> bytes:
     except FileNotFoundError:
         raise KeyError(identity) from None
 
-
+# True if the identity has a stored certificate.
 def has_certificate(identity: str, base_dir=DEFAULT_ISSUED_DIR) -> bool:
-    """True if the identity has a stored certificate."""
     try:
         get_certificate(identity, base_dir)
     except KeyError:
@@ -51,12 +47,10 @@ def has_certificate(identity: str, base_dir=DEFAULT_ISSUED_DIR) -> bool:
 
 
 def delete_certificate(identity: str, base_dir=DEFAULT_ISSUED_DIR) -> None:
-    """Remove the identity's certificate (used when it is revoked)."""
     _path_for(identity, base_dir).unlink(missing_ok=True)
 
-
+# Return {identity: PEM} for every stored certificate.
 def list_certificates(base_dir=DEFAULT_ISSUED_DIR) -> dict:
-    """Return {identity: PEM} for every stored certificate."""
     folder = Path(base_dir)
     if not folder.is_dir():
         return {}

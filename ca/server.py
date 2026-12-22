@@ -1,4 +1,3 @@
-# The CA's HTTP server: the public API used by instances, plus the admin page and its API.
 
 import argparse
 import logging
@@ -16,20 +15,19 @@ from ca.core import CAError, CertificateAuthority, NotFound, load_or_create_ca
 from ca.schemas import CertificateResponse, CertRequest, HealthResponse
 
 STATIC_DIR = Path(__file__).parent / "static"
+# The CA's HTTP server: the public API used by instances, plus the admin page and its API.
 
 
 class RevokeRequest(BaseModel):
-    """Body of the admin revoke call."""
     reason: str = "unspecified"
 
 log = logging.getLogger("ca")
 
 
 def create_app(ca: CertificateAuthority) -> FastAPI:
-    """Build the FastAPI app around a loaded CertificateAuthority."""
     app = FastAPI(title="Project CA")
 
-    # Malformed JSON gives 400 (the team's status codes), not FastAPI's default 422.
+    # Malformed JSON gives 400
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
         return JSONResponse(status_code=400, content={"detail": "malformed request"})
@@ -41,22 +39,19 @@ def create_app(ca: CertificateAuthority) -> FastAPI:
         if exc.reason:
             content["reason"] = exc.reason
         return JSONResponse(status_code=exc.status, content=content)
-
+    # Takes CSR and Token and hands them to CA
     @app.post("/enroll", status_code=201, response_model=CertificateResponse)
     def enroll(body: CertRequest):
-        """First certificate for an identity."""
         cert = ca.issue_certificate(body.csr.encode("utf-8"), body.token)
         return CertificateResponse(certificate=cert.decode("ascii"))
 
     @app.post("/renew", status_code=200, response_model=CertificateResponse)
     def renew(body: CertRequest):
-        """New certificate after the old one expired."""
         cert = ca.renew_certificate(body.csr.encode("utf-8"), body.token)
         return CertificateResponse(certificate=cert.decode("ascii"))
-
+# Get Someones Cert TO Contact Them
     @app.get("/certificate/{identity}", response_model=CertificateResponse)
     def certificate(identity: str):
-        """Anyone may fetch a certificate: it is public. Instances call this before each handshake."""
         return CertificateResponse(certificate=ca.get_certificate(identity).decode("ascii"))
 
     @app.get("/health", response_model=HealthResponse)
@@ -81,7 +76,7 @@ def create_app(ca: CertificateAuthority) -> FastAPI:
     def admin_renew(identity: str):
         """Admin "Renew": sign a fresh certificate for the same key."""
         return ca.describe(ca.reissue(identity))
-
+# Revoke Using Admin Dash
     @app.post("/admin/api/certificates/{identity}/revoke", tags=["admin"])
     def admin_revoke(identity: str, body: RevokeRequest):
         """Admin "Revoke": withdraw the certificate and block its key."""

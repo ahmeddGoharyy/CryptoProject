@@ -16,11 +16,9 @@ from sha256_hmac.sha256 import sha256
 
 log = logging.getLogger("ca")
 
-
+# Error Class
 class CAError(Exception):
-    """Base error. Each subclass maps to one HTTP status code."""
     status = 500
-
     def __init__(self, message: str, reason: str = None):
         super().__init__(message)
         self.message = message
@@ -50,13 +48,9 @@ class Conflict(CAError):
 class Gone(CAError):
     status = 410
 
-
+# only one request may pass at a time
+#@_locked sits above issue_certificate, renew_certificate, revoke and reissue. The lock is threading.RLock(), created in __init__.
 def _locked(method):
-    """Run a CA method that reads then writes certificates one request at a time.
-
-    FastAPI runs normal routes in worker threads. Without this lock, two simultaneous /enroll
-    requests for the same name could both see "no certificate yet" and both sign one.
-    """
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
         with self._lock:
@@ -126,10 +120,10 @@ class CertificateAuthority:
     @property
     def root_cert_path(self) -> Path:
         return self.data_dir / "root_ca.crt"
-
+# First Run Loading -> CA Key Pair + Self Signature, Later Runs -> Load Them From data/ca/
     def load_or_create(self) -> "CertificateAuthority":
-        """First run: generate the CA key pair and self-signed root. Later runs: load them from data/ca/."""
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        # Check Key If Found
         if self.key_path.exists():
             self._load_key()
             log.info("CA key loaded from %s", self.key_path)
@@ -138,6 +132,7 @@ class CertificateAuthority:
             self.pub, self.priv = rsa_generate_keypair(self.config.key_bits)
             self._save_key()
             log.info("CA key pair generated, n = 0x%x...", self.pub[0] >> (self.pub[0].bit_length() - 32))
+        # Check Certificate If Found
         if self.root_cert_path.exists():
             self.root_cert = self.root_cert_path.read_bytes()
         else:
@@ -146,14 +141,14 @@ class CertificateAuthority:
             log.info("self-signed root certificate written to %s", self.root_cert_path)
         return self
 
+# Saving Key (chmod 600 in order for owner only to see it)
     def _save_key(self) -> None:
-        """Save the private key; only the owner may read the file (chmod 600)."""
         p, q, d = self.priv
         e = self.pub[1]
         key = {"p": hex(p), "q": hex(q), "d": hex(d), "e": hex(e)}
         self.key_path.write_text(json.dumps(key), encoding="utf-8")
         self.key_path.chmod(0o600)
-
+# Loading Old Key
     def _load_key(self) -> None:
         raw = json.loads(self.key_path.read_text(encoding="utf-8"))
         e, d = int(raw["e"], 16), int(raw["d"], 16)
@@ -163,9 +158,8 @@ class CertificateAuthority:
         else:
             n = int(raw["n"], 16)
             self.pub, self.priv = (n, e), (n, d)
-
+# Build The Root Certificate in X509 Format
     def _build_root_certificate(self) -> bytes:
-        """The root certificate is signed with the CA's own key (self-signed)."""
         now = self.clock()
         tbs = x509_codec.build_tbs_certificate(
             subject=self.config.root_subject,
@@ -198,14 +192,16 @@ class CertificateAuthority:
         return match
 
     def _check_request(self, csr_pem: bytes, token: str) -> dict:
-        """Check a CSR and token before signing anything; the first failing check decides the error."""
+        # Reload For New Users
         self._reload_config()
+        # Check CSR Format
         try:
             csr = x509_codec.parse_csr(csr_pem)
         except ValueError as exc:
             self._note("WARNING", "rejected: malformed CSR (%s)", exc)
             raise BadRequest(f"malformed CSR: {exc}") from None
         identity = csr["identity"]
+        # Validate Identity Against Path Traversal
         if not store.is_valid_identity(identity):
             raise BadRequest("CSR identity has unsupported characters")
         # The token must be known (401) and belong to the name in the CSR (403).
@@ -227,9 +223,8 @@ class CertificateAuthority:
         self._note("INFO", "CSR for %r checked: token OK, signature OK", identity)
         return csr
 
-
+# Build, sign and store a certificate for identity's public key.
     def _sign_certificate(self, identity: str, rsa_pub) -> bytes:
-        """Build, sign and store a certificate for identity's public key."""
         now = self.clock()
         tbs = x509_codec.build_tbs_certificate(
             subject=identity,
@@ -245,19 +240,19 @@ class CertificateAuthority:
         self._note("INFO", "certificate signed and stored for %r (valid %ds)", identity, self.config.cert_validity_seconds)
         return cert
 
+# POST /enroll. Refused with 409 if the identity already has a certificate.
     @_locked
     def issue_certificate(self, csr_pem: bytes, token: str) -> bytes:
-        """POST /enroll. Refused with 409 if the identity already has a certificate."""
         csr = self._check_request(csr_pem, token)
         if store.has_certificate(csr["identity"], self.issued_dir):
             raise Conflict(f"{csr['identity']!r} is already enrolled; use /renew after it expires")
         return self._sign_certificate(csr["identity"], csr["rsa_pub"])
-
+# POST /renew. Only allowed once the current certificate has expired; the CSR may carry a new key.
     @_locked
     def renew_certificate(self, csr_pem: bytes, token: str) -> bytes:
-        """POST /renew. Only allowed once the current certificate has expired; the CSR may carry a new key."""
         csr = self._check_request(csr_pem, token)
         identity = csr["identity"]
+        # Previosu Cert Check & Expiry Check
         try:
             previous = x509_codec.parse_certificate(store.get_certificate(identity, self.issued_dir))
         except KeyError:
@@ -266,9 +261,8 @@ class CertificateAuthority:
             raise Conflict(f"certificate for {identity!r} has not expired yet")
         self._note("INFO", "renewing expired certificate for %r", identity)
         return self._sign_certificate(identity, csr["rsa_pub"])
-
+# GET /certificate/<id>: 404 if unknown, 410 if expired or revoked.
     def get_certificate(self, identity: str) -> bytes:
-        """GET /certificate/<id>: 404 if unknown, 410 if expired or revoked."""
         try:
             cert_pem = store.get_certificate(identity, self.issued_dir)
         except KeyError:
@@ -279,10 +273,9 @@ class CertificateAuthority:
             raise Gone(f"certificate for {identity!r} has expired", reason="expired")
         return cert_pem
 
-
+# Revoke the current certificate: archive it, add it to the revocation list, remove it from the store
     @_locked
     def revoke(self, identity: str, reason: str = "unspecified") -> dict:
-        """Revoke the current certificate: archive it, add it to the revocation list, remove it from the store."""
         if reason not in REVOCATION_REASONS:
             raise BadRequest(f"unknown revocation reason {reason!r}")
         try:
@@ -290,6 +283,7 @@ class CertificateAuthority:
         except KeyError:
             raise NotFound(f"no current certificate for {identity!r}") from None
         cert = x509_codec.parse_certificate(cert_pem)
+        # 3. write a blacklist entry
         entry = {
             "identity": identity,
             "serial": str(cert["serial"]),
@@ -298,18 +292,19 @@ class CertificateAuthority:
             "not_after": cert["not_after"].isoformat(),
             "key_id": _modulus_id(cert["rsa_pub"]),
         }
+        # 4. archive the certificate
         archive = self.data_dir / "revoked"
         archive.mkdir(parents=True, exist_ok=True)
         (archive / f"{identity}-{cert['serial']}.crt").write_bytes(cert_pem)
         entries = self.revoked() + [entry]
+        # 5. save revoked.json & 6. remove the active certificate
         self.revoked_path.write_text(json.dumps(entries, indent=2), encoding="utf-8")
         store.delete_certificate(identity, self.issued_dir)
         self._note("WARNING", "certificate of %r revoked (serial %s, reason %s)", identity, cert["serial"], reason)
         return entry
-
+# Admin renewal: a new certificate for the same key, with a fresh validity period.
     @_locked
     def reissue(self, identity: str) -> bytes:
-        """Admin renewal: a new certificate for the same key, with a fresh validity period."""
         try:
             current = x509_codec.parse_certificate(store.get_certificate(identity, self.issued_dir))
         except KeyError:
@@ -343,7 +338,7 @@ class CertificateAuthority:
         }
 
     def overview(self) -> dict:
-        """Everything the admin page shows, in one call."""
+
         self._reload_config()
         certificates = [dict(self.describe(pem), identity=identity)
                         for identity, pem in store.list_certificates(self.issued_dir).items()]
