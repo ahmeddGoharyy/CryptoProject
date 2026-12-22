@@ -1,7 +1,7 @@
-# HMAC-SHA256 (RFC 2104): HMAC(K, m) = H((K' xor opad) || H((K' xor ipad) || m)).
 
 from sha256_hmac.sha256 import BLOCK_SIZE, sha256
 
+"""by3melo mn el key noskhten mokhtlfeen"""
 IPAD = 0x36
 OPAD = 0x5C
 
@@ -9,14 +9,14 @@ OPAD = 0x5C
 def hmac_sha256(key: bytes, data: bytes) -> bytes:
     """Return the 32-byte HMAC-SHA256 tag of data under key."""
     key = bytes(key)
-    # Keys longer than one block are hashed first, then all keys are zero-padded to 64 bytes.
+   
     if len(key) > BLOCK_SIZE:
         key = sha256(key)
     key = key.ljust(BLOCK_SIZE, b"\x00")
     inner = sha256(bytes(k ^ IPAD for k in key) + bytes(data))
     return sha256(bytes(k ^ OPAD for k in key) + inner)
 
-
+   
 def hmac_equal(a: bytes, b: bytes) -> bool:
     """Compare two tags in constant time, so timing does not reveal how many bytes matched."""
     if len(a) != len(b):
@@ -24,4 +24,4 @@ def hmac_equal(a: bytes, b: bytes) -> bool:
     diff = 0
     for x, y in zip(a, b):
         diff |= x ^ y
-    return diff == 0
+    return diff == 0   #return true or false 

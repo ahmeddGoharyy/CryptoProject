@@ -1,14 +1,14 @@
-# SHA-256 from scratch (FIPS 180-4).
+
 
 MASK = 0xFFFFFFFF
 
-# Initial hash value: first 32 bits of the fractional parts of the square roots of the first 8 primes.
+# Initial hash value
 H0 = (
     0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A,
     0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19,
 )
 
-# Round constants: first 32 bits of the fractional parts of the cube roots of the first 64 primes.
+# Round constants
 K = (
     0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5, 0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5,
     0xD807AA98, 0x12835B01, 0x243185BE, 0x550C7DC3, 0x72BE5D74, 0x80DEB1FE, 0x9BDC06A7, 0xC19BF174,
@@ -25,21 +25,22 @@ DIGEST_SIZE = 32
 
 
 def _rotr(x: int, n: int) -> int:
-    """Rotate a 32-bit word right by n bits."""
+    #Rotate a 32-bit word right by n bits.
     return ((x >> n) | (x << (32 - n))) & MASK
 
 
 def _ch(x: int, y: int, z: int) -> int:
-    """"Choose": for each bit, take y where x is 1 and z where x is 0."""
+    #Choose": bakhod y lw el x b 1 w bakhod z lw el x b 0
     return (x & y) ^ (~x & z)
 
 
 def _maj(x: int, y: int, z: int) -> int:
-    """"Majority": each output bit is the value held by at least two of the inputs."""
+    #Majority": el value el btzhr kaza mara heya el bakhodha
     return (x & y) ^ (x & z) ^ (y & z)
 
 
 def _big_sigma0(x: int) -> int:
+    #Big sigma": btakhod 3 rotated copies mn el rkm w t3mlohom xor hena b rotate 2,13,22.
     return _rotr(x, 2) ^ _rotr(x, 13) ^ _rotr(x, 22)
 
 
@@ -48,6 +49,7 @@ def _big_sigma1(x: int) -> int:
 
 
 def _small_sigma0(x: int) -> int:
+    #small sigma": btakhod 3 copies mn el rkm bs akher mara hena shift mesh rotate .
     return _rotr(x, 7) ^ _rotr(x, 18) ^ (x >> 3)
 
 
@@ -56,22 +58,23 @@ def _small_sigma1(x: int) -> int:
 
 
 def pad(data: bytes) -> bytes:
-    """Append 0x80, zeros, and the message length in bits (8 bytes), to reach a multiple of 64 bytes."""
+    #Append 0x80, zeros, and the message length in bits (8 bytes), bn3mel padding 3shan lw el message asghr mn 64 bytes aw ad el 64 
     bit_len = (len(data) * 8) & 0xFFFFFFFFFFFFFFFF
     zeros = (55 - len(data)) % BLOCK_SIZE
     return data + b"\x80" + b"\x00" * zeros + bit_len.to_bytes(8, "big")
 
 
 def _schedule(block: bytes) -> list[int]:
-    """Expand one 64-byte block into the 64 message words W[0..63]."""
-    w = [int.from_bytes(block[i:i + 4], "big") for i in range(0, BLOCK_SIZE, 4)]
+    #Expand , bn7wel 64 byte block le 64 words koll word btb'a 4 bytes w el words el gedida mo3tmeda 3al adema 3shan admn el avalanche effect.
+
+    w = [int.from_bytes(block[i:i + 4], "big") for i in range(0, BLOCK_SIZE, 4)]   #de b'sem beha el 64 bytes le 16 words .
     for t in range(16, 64):
         w.append((_small_sigma1(w[t - 2]) + w[t - 7] + _small_sigma0(w[t - 15]) + w[t - 16]) & MASK)
     return w
 
 
 def _compress(state: tuple, block: bytes) -> tuple:
-    """Run the 64 rounds on one block and add the result to the running state."""
+    #Run the 64 rounds on one block and add the result to the running state.
     w = _schedule(block)
     a, b, c, d, e, f, g, h = state
     for t in range(64):
@@ -83,9 +86,10 @@ def _compress(state: tuple, block: bytes) -> tuple:
 
 
 def sha256(data: bytes) -> bytes:
-    """Return the 32-byte SHA-256 digest of data."""
+    #Return the 32-byte SHA-256 digest of data.
     if not isinstance(data, (bytes, bytearray, memoryview)):
         raise TypeError("sha256() expects bytes")
+        
     padded = pad(bytes(data))
     state = H0
     for i in range(0, len(padded), BLOCK_SIZE):
